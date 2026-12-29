@@ -23,7 +23,7 @@ fn linux_process_guard_uses_proc_scan_not_platform_stub() {
     match chat::opencode_running() {
         Ok(_) => {}
         Err(ChatError::Blocked { reason }) => {
-            assert!(!reason.is_empty());
+            assert_ne!(reason, "", "expected non-empty blocked reason");
             assert!(!reason.contains("当前平台无法可靠检查 OpenCode 进程"));
         }
         Err(other) => panic!("unexpected error from opencode_running: {other}"),
