@@ -101,6 +101,22 @@ pub fn list(context: &ModelContext, refresh: bool) -> Result<ModelCatalog, AppEr
     })
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn resolve_opencode_binary() -> Option<PathBuf> {
+    resolve_opencode_binary_in(
+        std::env::var_os("PATH").as_deref(),
+        crate::paths::home_dir().as_deref(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn resolve_opencode_binary_in(
+    path_var: Option<&std::ffi::OsStr>,
+    home: Option<&std::path::Path>,
+) -> Option<PathBuf> {
+    cli::resolve_opencode_binary_in(path_var, home)
+}
+
 #[cfg(test)]
 #[path = "cli_tests.rs"]
 mod tests;

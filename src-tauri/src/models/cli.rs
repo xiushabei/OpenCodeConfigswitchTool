@@ -1,5 +1,8 @@
 use std::env;
-use std::path::PathBuf;
+use std::ffi::OsStr;
+#[cfg(unix)]
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::error::AppError;
 
@@ -20,18 +23,81 @@ pub(super) enum Executable {
 }
 
 pub(super) fn resolve_executable() -> Result<Executable, AppError> {
-    let dirs: Vec<PathBuf> = env::var_os("PATH")
-        .map(|value| env::split_paths(&value).collect())
-        .unwrap_or_default();
+    let dirs = candidate_dirs_in(
+        env::var_os("PATH").as_deref(),
+        crate::paths::home_dir().as_deref(),
+        cfg!(target_os = "linux"),
+    );
     resolve_in(&dirs)
 }
 
-pub(super) fn resolve_in(dirs: &[PathBuf]) -> Result<Executable, AppError> {
+pub(super) fn candidate_dirs_in(
+    path_var: Option<&OsStr>,
+    home: Option<&Path>,
+    include_linux_fallbacks: bool,
+) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(value) = path_var {
+        for path in env::split_paths(value).filter(|entry| !entry.as_os_str().is_empty()) {
+            if !dirs.contains(&path) {
+                dirs.push(path);
+            }
+        }
+    }
+    let fallback_home = if include_linux_fallbacks {
+        home.filter(|dir| !dir.as_os_str().is_empty())
+    } else {
+        None
+    };
+    if let Some(home) = fallback_home {
+        for subdir in [".opencode/bin", ".local/bin", ".bun/bin"] {
+            let candidate = home.join(subdir);
+            if !dirs.contains(&candidate) {
+                dirs.push(candidate);
+            }
+        }
+    }
+    dirs
+}
+
+pub(super) fn find_direct(dirs: &[PathBuf]) -> Option<PathBuf> {
     for dir in dirs {
         let candidate = dir.join(EXE_NAME);
-        if candidate.is_file() {
-            return Ok(Executable::Direct(candidate));
+        if is_direct_executable(&candidate) {
+            return Some(candidate);
         }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn resolve_opencode_binary_in(
+    path_var: Option<&OsStr>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    find_direct(&candidate_dirs_in(path_var, home, true))
+}
+
+fn is_direct_executable(candidate: &Path) -> bool {
+    if !candidate.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(candidate)
+            .map(|meta| meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+pub(super) fn resolve_in(dirs: &[PathBuf]) -> Result<Executable, AppError> {
+    if let Some(candidate) = find_direct(dirs) {
+        return Ok(Executable::Direct(candidate));
     }
     #[cfg(windows)]
     if let Some(executable) = resolve_npm_script(dirs) {
