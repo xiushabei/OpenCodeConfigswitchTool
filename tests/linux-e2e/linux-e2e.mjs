@@ -772,6 +772,32 @@ async function scenarioS3(client, assertions) {
     blockedState.blockedText.includes('已阻止删除') && blockedState.label === '确认删除并备份' && blockedState.disabled,
     `Delete blocked while fake opencode runs: blocked banner "${blockedState.blockedText}", confirm button "${blockedState.label}" disabled=${blockedState.disabled}`,
   );
+  const s3DomDiag = await client.execute(`
+    const d = document.querySelector('#chat-delete-dialog');
+    const dr = d ? d.getBoundingClientRect() : null;
+    const els = Array.from(document.querySelectorAll('#chat-delete-dialog, #chat-delete-dialog *'));
+    const scrollables = els.filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 || ['auto', 'scroll'].includes(getComputedStyle(el).overflowY) || ['auto', 'scroll'].includes(getComputedStyle(el).overflowX)).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { tag: el.tagName, cls: String(el.className), overflowX: getComputedStyle(el).overflowX, overflowY: getComputedStyle(el).overflowY, clientW: el.clientWidth, clientH: el.clientHeight, scrollW: el.scrollWidth, scrollH: el.scrollHeight, rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] };
+    });
+    const sel = window.getSelection();
+    const selRects = sel ? Array.from({ length: sel.rangeCount }, (_, i) => { const r = sel.getRangeAt(i).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }) : [];
+    const active = document.activeElement;
+    return {
+      innerW: window.innerWidth, innerH: window.innerHeight,
+      screenX: window.screenX, screenY: window.screenY,
+      screenOuterW: window.outerWidth, screenOuterH: window.outerHeight,
+      dialogRect: dr ? [Math.round(dr.x), Math.round(dr.y), Math.round(dr.width), Math.round(dr.height)] : null,
+      scrollables, selRangeCount: sel ? sel.rangeCount : 0, selIsCollapsed: sel ? sel.isCollapsed : null, selRects,
+      activeTag: active ? active.tagName : null, activeId: active ? active.id : null, activeCls: active ? String(active.className) : null,
+    };
+  `);
+  fs.writeFileSync(
+    path.join(EVIDENCE_DIR, `s3-blocked-dom-diag-${process.env.E2E_MODE === 'wayland' ? 'wayland' : 'x11'}.json`),
+    `${JSON.stringify(s3DomDiag, null, 2)}\n`,
+    'utf8',
+  );
+  await client.execute('if (window.getSelection()) window.getSelection().removeAllRanges(); return true;');
   await client.screenshot('s3-blocked-running', EVIDENCE_DIR);
 
   const killInfo = await killFakeAndVerifyGone(manifest.fakePidFile);
