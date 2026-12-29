@@ -143,7 +143,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bun run tauri build -- --bundles deb 2>&1 | tee .qa-linux/evidence/tauri-build-deb.log
+          ./node_modules/.bin/tauri build --bundles deb 2>&1 | tee .qa-linux/evidence/tauri-build-deb.log
           DEB_PATH=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' | head -n 1)
           if [ -z "$DEB_PATH" ] || [ ! -f "$DEB_PATH" ]; then
             echo "No .deb package produced under src-tauri/target/release/bundle/deb" >&2
