@@ -98,24 +98,8 @@ jobs:
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
-
-      - name: Cache tauri-driver binary
-        uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/tauri-driver
-          key: tauri-driver-2.2.0-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install tauri-driver 2.2.0
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          if [ ! -x "$HOME/.cargo/bin/tauri-driver" ]; then
-            cargo install tauri-driver --version 2.2.0 --locked
-          fi
-          test -x "$HOME/.cargo/bin/tauri-driver"
-          echo "tauri-driver 2.2.0 (crates.io max_stable_version)" | tee .qa-linux/evidence/tauri-driver-version.txt
-          "$HOME/.cargo/bin/tauri-driver" --help | tee .qa-linux/evidence/tauri-driver-help.txt
+          workspaces: "src-tauri -> target"
 
       - name: Rust tests
         shell: bash
@@ -134,6 +118,24 @@ jobs:
         run: |
           set -euo pipefail
           cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check 2>&1 | tee .qa-linux/evidence/cargo-fmt.log
+
+      - name: Cache tauri-driver binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.2.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install tauri-driver 2.2.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          if [ ! -x "$HOME/.cargo/bin/tauri-driver" ]; then
+            cargo install tauri-driver --version 2.2.0 --locked
+          fi
+          test -x "$HOME/.cargo/bin/tauri-driver"
+          echo "tauri-driver 2.2.0 (crates.io max_stable_version)" | tee .qa-linux/evidence/tauri-driver-version.txt
+          "$HOME/.cargo/bin/tauri-driver" --help | tee .qa-linux/evidence/tauri-driver-help.txt
 
       - name: Build .deb bundle and verify metadata
         shell: bash
@@ -263,6 +265,8 @@ jobs:
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
 
       - name: Rust tests (Windows)
         shell: bash

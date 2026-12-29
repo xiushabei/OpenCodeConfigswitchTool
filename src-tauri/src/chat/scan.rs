@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const MAX_RESULTS: usize = 20;
 const MAX_ENTRIES: usize = 250_000;

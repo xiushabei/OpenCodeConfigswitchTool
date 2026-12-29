@@ -70,7 +70,7 @@ fn candidate_dirs_linux_fallback_order_and_exclusion() {
 
     assert_eq!(
         candidate_dirs_in(None, Some(home), true),
-        vec![open_code_bin, local_bin, bun_bin]
+        vec![open_code_bin.clone(), local_bin.clone(), bun_bin.clone()]
     );
     assert!(candidate_dirs_in(None, Some(home), false).is_empty());
     assert!(candidate_dirs_in(None, Some(Path::new("")), true).is_empty());
