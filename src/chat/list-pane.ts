@@ -1,4 +1,9 @@
 import { icon } from "../icons/icons";
+import {
+  chatDbPathPlaceholder,
+  chatDiscoverySupport,
+  detectCurrentOs,
+} from "../platform";
 import { button } from "../ui/controls";
 import { create, replaceChildren } from "../ui/dom";
 import { formatBytes, sortLabel } from "./format";
@@ -41,6 +46,8 @@ export function createChatListPane(options: ChatListOptions): ChatListView {
   let discovering = false;
   let listLoaded = false;
 
+  const os = detectCurrentOs();
+
   const pathLabel = create("label", "field__label", ["数据库文件"]);
   pathLabel.htmlFor = "chat-db-path";
   const pathSelect = create("select", "field__control chat-source__select");
@@ -51,12 +58,11 @@ export function createChatListPane(options: ChatListOptions): ChatListView {
   pathInput.id = "chat-db-path";
   pathInput.autocomplete = "off";
   pathInput.spellcheck = false;
-  pathInput.placeholder =
-    "例如 C:\\Users\\<用户>\\.local\\share\\opencode\\opencode.db";
+  pathInput.placeholder = chatDbPathPlaceholder(os);
   const loadButton = button("加载会话", "outlined", "refresh");
   loadButton.classList.add("chat-source__load");
   const support = create("span", "field__support", [
-    "只读打开。检测顺序：OPENCODE_DB、CLI 路径、默认目录；全部未命中时才扫描本机驱动器。",
+    chatDiscoverySupport(os),
   ]);
   const sizeSupport = create("span", "field__support", [
     "会话共享同一数据库，没有独立的会话文件；内容体积为消息与 part 的字节合计，文件体积为数据库主文件实际长度，WAL 单独列出。",

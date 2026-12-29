@@ -94,7 +94,7 @@ MD3 基线方案（baseline），全部角色双主题。浅色以 `surface` #FE
 
 ## 3. Typography
 
-MD3 type scale，字体使用 Windows 本地系统栈（离线要求，不下载 Roboto）：`"Segoe UI Variable Text", "Segoe UI", system-ui, "Microsoft YaHei UI", sans-serif`。等宽：`"Cascadia Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace`（JSON 编辑器与差异视图）。
+MD3 type scale，字体使用本地系统栈（离线要求，不下载 Roboto）：`"Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Noto Sans CJK SC", "WenQuanYi Micro Hei", system-ui, "Microsoft YaHei UI", "Microsoft YaHei", sans-serif`，Windows 优先 Segoe UI，Linux 回退到 Noto/文泉驿。等宽：`"Cascadia Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Microsoft YaHei UI", "Microsoft YaHei", monospace`（JSON 编辑器与差异视图）。
 
 | Level | Size | Weight | Line Height | Tracking | Usage |
 |---|---|---|---|---|---|
@@ -268,6 +268,6 @@ MD3 type scale，字体使用 Windows 本地系统栈（离线要求，不下载
 ### Accepted Debt
 | Item | Location | Why accepted | Owner / Exit |
 |---|---|---|---|
-| 使用 Windows 系统字体替代 Roboto | `DESIGN.md` §3、`src/styles/tokens.css` | 离线桌面应用不下载远程字体；Segoe UI 在 Windows 上的中英文覆盖与可读性达标 | 若后续内置 Roboto 可变字体则替换字体栈 |
+| 使用系统字体替代 Roboto | `DESIGN.md` §3、`src/styles/tokens.css` | 离线桌面应用不下载远程字体；Windows 使用 Segoe UI，Linux 回退 Noto Sans/文泉驿，中英文覆盖与可读性达标 | 若后续内置 Roboto 可变字体则替换字体栈 |
 | 版本号/更新日期等元数据不显示 | 预设清单 | 契约未提供该数据，不发明字段 | 后端契约扩展后再加 |
 | 无虚拟滚动 | 差异视图 | 单文件配置规模有限；以行数上限 + 截断提示保证内存有界，避免引入复杂虚拟列表 | 若出现超大配置再引入窗口化 |

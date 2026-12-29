@@ -104,10 +104,12 @@
   --easing-standard: cubic-bezier(0.2, 0, 0, 1);
   --easing-emphasis: cubic-bezier(0.05, 0.7, 0.1, 1);
 
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui,
-    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Noto Sans",
+    "Noto Sans CJK SC", "WenQuanYi Micro Hei", system-ui, "Microsoft YaHei UI",
+    "Microsoft YaHei", sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas,
-    "Microsoft YaHei UI", "Microsoft YaHei", monospace;
+    "Noto Sans Mono CJK SC", "Noto Sans Mono", "DejaVu Sans Mono",
+    "Liberation Mono", "Microsoft YaHei UI", "Microsoft YaHei", monospace;
 
   --rail-width: 320px;
   --top-bar-height: 64px;

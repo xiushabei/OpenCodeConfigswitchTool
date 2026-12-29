@@ -1,3 +1,4 @@
+import { chatDriveScanNotice, detectCurrentOs } from "../platform";
 import type { ChatDiscovery } from "./types";
 
 /** Join discovery and per-command warnings into one visible note. */
@@ -8,7 +9,7 @@ export function chatNotice(
   const lines: string[] = [];
   if (discovery !== null) {
     if (discovery.searchedAllDrives) {
-      lines.push("默认位置未命中，已扫描全部固定和可移动驱动器。");
+      lines.push(chatDriveScanNotice(detectCurrentOs()));
     }
     lines.push(...discovery.warnings);
   }
