@@ -788,6 +788,12 @@ async function scenarioS3(client, assertions) {
       screenX: window.screenX, screenY: window.screenY,
       screenOuterW: window.outerWidth, screenOuterH: window.outerHeight,
       dialogRect: dr ? [Math.round(dr.x), Math.round(dr.y), Math.round(dr.width), Math.round(dr.height)] : null,
+      underlyingChatList: (() => {
+        const el = document.querySelector('#chat-dialog .chat-list');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], clientW: el.clientWidth, offsetW: el.offsetWidth, scrollH: el.scrollHeight, clientH: el.clientHeight };
+      })(),
       scrollables, selRangeCount: sel ? sel.rangeCount : 0, selIsCollapsed: sel ? sel.isCollapsed : null, selRects,
       activeTag: active ? active.tagName : null, activeId: active ? active.id : null, activeCls: active ? String(active.className) : null,
     };
