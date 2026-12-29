@@ -35,10 +35,12 @@ jobs:
 
       - name: Install system dependencies
         shell: bash
+        timeout-minutes: 8
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+          APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2"
+          sudo apt-get $APT_OPTS update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get $APT_OPTS install -y \
             libwebkit2gtk-4.1-dev \
             build-essential \
             curl \
@@ -171,9 +173,10 @@ jobs:
 
       - name: Install .deb with apt and verify runtime linkage
         shell: bash
+        timeout-minutes: 5
         run: |
           set -euo pipefail
-          (cd .qa-linux/pkg && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb") 2>&1 | tee .qa-linux/evidence/deb-install.log
+          (cd .qa-linux/pkg && sudo env DEBIAN_FRONTEND=noninteractive apt-get $APT_OPTS install -y "./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb") 2>&1 | tee .qa-linux/evidence/deb-install.log
           test -x /usr/bin/omo-config-switcher
           file /usr/bin/omo-config-switcher | tee .qa-linux/evidence/file-binary.txt
           ldd /usr/bin/omo-config-switcher | tee .qa-linux/evidence/ldd.txt
