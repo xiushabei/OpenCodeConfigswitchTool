@@ -58,7 +58,7 @@ fn candidate_dirs_keep_path_order_skip_empty_and_dedup() {
 
     let dirs = candidate_dirs_in(Some(&raw_path), None, false);
     assert_eq!(dirs, vec![alpha, beta]);
-    assert!(candidate_dirs_in(None, None, false).is_empty());
+    assert_eq!(candidate_dirs_in(None, None, false), Vec::<PathBuf>::new());
 }
 
 #[test]
@@ -72,8 +72,14 @@ fn candidate_dirs_linux_fallback_order_and_exclusion() {
         candidate_dirs_in(None, Some(home), true),
         vec![open_code_bin.clone(), local_bin.clone(), bun_bin.clone()]
     );
-    assert!(candidate_dirs_in(None, Some(home), false).is_empty());
-    assert!(candidate_dirs_in(None, Some(Path::new("")), true).is_empty());
+    assert_eq!(
+        candidate_dirs_in(None, Some(home), false),
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+        candidate_dirs_in(None, Some(Path::new("")), true),
+        Vec::<PathBuf>::new()
+    );
 
     let extra = PathBuf::from("/usr/local/bin");
     let path_var = std::env::join_paths([extra.as_os_str(), local_bin.as_os_str()])

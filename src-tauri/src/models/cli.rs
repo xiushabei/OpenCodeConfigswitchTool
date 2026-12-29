@@ -79,19 +79,16 @@ pub(super) fn resolve_opencode_binary_in(
 }
 
 fn is_direct_executable(candidate: &Path) -> bool {
-    if !candidate.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::PermissionsExt as _;
+
         fs::metadata(candidate)
-            .map(|meta| meta.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
-        true
+        candidate.is_file()
     }
 }
 

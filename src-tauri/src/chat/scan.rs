@@ -259,7 +259,7 @@ mod tests {
         symlink(real_dir.join("opencode.db"), scan_root.join("opencode.db")).expect("symlink file");
 
         let outcome = scan_roots(&[scan_root], &options());
-        assert!(outcome.paths.is_empty());
+        assert_eq!(outcome.paths, Vec::new());
     }
 
     #[test]

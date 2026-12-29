@@ -177,9 +177,17 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
         ));
     }
     #[cfg(unix)]
-    let original_permissions = fs::metadata(&dest)
-        .ok()
-        .map(|metadata| metadata.permissions());
+    let original_metadata = fs::metadata(&dest).ok();
+    #[cfg(unix)]
+    if let Some(metadata) = &original_metadata {
+        if metadata.permissions().readonly() {
+            return Err(AppError::io(
+                "替换文件",
+                &dest,
+                io::Error::new(ErrorKind::PermissionDenied, "目标文件为只读"),
+            ));
+        }
+    }
     let temp = temp_path(parent, dest.file_name());
     let write_result = write_new_file(&temp, bytes);
     if let Err(err) = write_result {
@@ -190,7 +198,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
         ));
     }
     #[cfg(unix)]
-    if let Some(permissions) = original_permissions {
+    if let Some(permissions) = original_metadata.map(|metadata| metadata.permissions()) {
         if let Err(err) = fs::set_permissions(&temp, permissions) {
             return Err(AppError::io(
                 "设置文件权限",
