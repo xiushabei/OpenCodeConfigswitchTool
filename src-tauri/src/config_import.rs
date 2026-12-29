@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::error::AppError;
-use crate::model::{Preset, Settings, Target, BACKUPS_DIR, SETTINGS_FILE};
+use crate::model::{Preset, Settings, Target, BACKUPS_DIR};
 use crate::{import, jsonc, paths, storage};
 
 const CURRENT_PREFIX: &str = "当前 ";
@@ -117,7 +117,8 @@ pub(crate) fn import_current(root: &Path) -> Result<ImportOutcome, AppError> {
 /// default file to exist. Custom paths are never replaced. The original settings bytes are backed
 /// up under `backups/` before the rewrite. Returns `true` only when settings were changed.
 pub(crate) fn migrate_legacy_omo_path(root: &Path, warnings: &mut Vec<String>) -> bool {
-    migrate_legacy_omo_path_in(root, paths::home_dir().as_deref(), warnings)
+    let settings_path = paths::settings_file(root);
+    migrate_legacy_omo_path_in(root, &settings_path, paths::home_dir().as_deref(), warnings)
 }
 
 fn is_current_omo_default_in(root: &Path, raw: &str, home: Option<&Path>) -> bool {
@@ -132,11 +133,11 @@ fn is_current_omo_default_in(root: &Path, raw: &str, home: Option<&Path>) -> boo
 
 fn migrate_legacy_omo_path_in(
     root: &Path,
+    settings_path: &Path,
     home: Option<&Path>,
     warnings: &mut Vec<String>,
 ) -> bool {
-    let settings_path = root.join(SETTINGS_FILE);
-    let original = match fs::read(&settings_path) {
+    let original = match fs::read(settings_path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == ErrorKind::NotFound => return false,
         Err(err) => {
@@ -193,7 +194,7 @@ fn migrate_legacy_omo_path_in(
         }
     };
     json.push('\n');
-    if let Err(err) = storage::atomic_write(&settings_path, json.as_bytes()) {
+    if let Err(err) = storage::atomic_write(settings_path, json.as_bytes()) {
         warnings.push(format!("旧 OMO 路径迁移已跳过：无法写入设置文件：{err}"));
         return false;
     }
@@ -405,10 +406,12 @@ mod tests {
         fs::create_dir_all(home.join(".omo")).expect("create omo dir");
         fs::write(home.join(".omo/omo.jsonc"), "{}").expect("write current omo");
         let original = write_settings(dir.path(), LEGACY_OMO_DEFAULT, true);
+        let settings_path = dir.path().join(SETTINGS_FILE);
         let mut warnings = Vec::new();
 
         assert!(migrate_legacy_omo_path_in(
             dir.path(),
+            &settings_path,
             Some(&home),
             &mut warnings
         ));
@@ -432,10 +435,12 @@ mod tests {
         let home = dir.path().join("home");
         fs::create_dir_all(&home).expect("create home");
         let original = write_settings(dir.path(), LEGACY_OMO_DEFAULT, false);
+        let settings_path = dir.path().join(SETTINGS_FILE);
         let mut warnings = Vec::new();
 
         assert!(!migrate_legacy_omo_path_in(
             dir.path(),
+            &settings_path,
             Some(&home),
             &mut warnings
         ));
@@ -454,10 +459,12 @@ mod tests {
         fs::create_dir_all(home.join(".omo")).expect("create omo dir");
         fs::write(home.join(".omo/omo.jsonc"), "{}").expect("write current omo");
         let original = write_settings(dir.path(), "custom/omo.json", false);
+        let settings_path = dir.path().join(SETTINGS_FILE);
         let mut warnings = Vec::new();
 
         assert!(!migrate_legacy_omo_path_in(
             dir.path(),
+            &settings_path,
             Some(&home),
             &mut warnings
         ));
@@ -475,15 +482,18 @@ mod tests {
         fs::create_dir_all(home.join(".omo")).expect("create omo dir");
         fs::write(home.join(".omo/omo.jsonc"), "{}").expect("write current omo");
         write_settings(dir.path(), LEGACY_OMO_DEFAULT, false);
+        let settings_path = dir.path().join(SETTINGS_FILE);
         let mut warnings = Vec::new();
 
         assert!(migrate_legacy_omo_path_in(
             dir.path(),
+            &settings_path,
             Some(&home),
             &mut warnings
         ));
         assert!(!migrate_legacy_omo_path_in(
             dir.path(),
+            &settings_path,
             Some(&home),
             &mut warnings
         ));
@@ -501,6 +511,7 @@ mod tests {
             "~/.omo/omo.jsonc",
             Some(&home)
         ));
+        #[cfg(windows)]
         assert!(is_current_omo_default_in(
             dir.path(),
             r"~\.omo\omo.jsonc",

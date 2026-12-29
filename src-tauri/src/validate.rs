@@ -58,6 +58,7 @@ pub fn validate_settings(root: &Path, settings: &Settings) -> Result<(), AppErro
 }
 
 fn ensure_not_owned(root: &Path, target: &Path, label: &str) -> Result<(), AppError> {
+    let settings_file = paths::settings_file(root);
     let root = paths::normalize(root);
     if paths::same_path(target, &root) {
         return Err(AppError::PathCollision {
@@ -78,10 +79,51 @@ fn ensure_not_owned(root: &Path, target: &Path, label: &str) -> Result<(), AppEr
             });
         }
     }
+    if paths::same_path(target, &settings_file) {
+        return Err(AppError::PathCollision {
+            reason: format!("{label} 不能覆盖应用设置文件。"),
+        });
+    }
     if let Ok(exe) = std::env::current_exe() {
         if paths::same_path(target, &exe) {
             return Err(AppError::PathCollision {
                 reason: format!("{label} 不能指向应用自身。"),
+            });
+        }
+    }
+    ensure_canonical_not_owned(&root, target, label)
+}
+
+fn ensure_canonical_not_owned(root: &Path, target: &Path, label: &str) -> Result<(), AppError> {
+    let Ok(canonical_target) = target.canonicalize() else {
+        return Ok(());
+    };
+    let Ok(canonical_root) = root.canonicalize() else {
+        return Ok(());
+    };
+    if paths::same_path(&canonical_target, &canonical_root) {
+        return Err(AppError::PathCollision {
+            reason: format!("{label} 不能指向项目根目录。"),
+        });
+    }
+    for dir in RESERVED_DIRS {
+        if paths::is_within(&canonical_target, &canonical_root.join(dir)) {
+            return Err(AppError::PathCollision {
+                reason: format!("{label} 不能指向应用保留目录 {dir}/。"),
+            });
+        }
+    }
+    for file in RESERVED_FILES {
+        if paths::same_path(&canonical_target, &canonical_root.join(file)) {
+            return Err(AppError::PathCollision {
+                reason: format!("{label} 不能覆盖应用文件 {file}。"),
+            });
+        }
+    }
+    if let Ok(canonical_settings) = paths::settings_file(root).canonicalize() {
+        if paths::same_path(&canonical_target, &canonical_settings) {
+            return Err(AppError::PathCollision {
+                reason: format!("{label} 不能覆盖应用设置文件。"),
             });
         }
     }

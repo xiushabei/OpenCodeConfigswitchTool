@@ -1,7 +1,7 @@
 [package]
 name = "omo-config-switcher"
 version = "1.0.0"
-description = "Windows preset switcher for OpenCode configuration files"
+description = "Cross-platform preset switcher for OpenCode configuration files"
 edition = "2021"
 rust-version = "1.77"
 publish = false

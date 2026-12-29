@@ -6,10 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::AppError;
-use crate::model::{
-    Preset, PresetsFile, Settings, DATA_DIR, PRESETS_FILE, PRESET_FORMAT_VERSION, SETTINGS_FILE,
-};
-use crate::validate;
+use crate::model::{Preset, PresetsFile, Settings, DATA_DIR, PRESETS_FILE, PRESET_FORMAT_VERSION};
+use crate::{paths, validate};
 
 const TEMP_MARKER: &str = ".omo-switcher-tmp";
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -21,7 +19,7 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 /// Returns [`AppError`] when the settings file cannot be read, cannot be parsed, or fails
 /// validation.
 pub fn read_settings(root: &Path) -> Result<Settings, AppError> {
-    let path = root.join(SETTINGS_FILE);
+    let path = paths::settings_file(root);
     let raw = fs::read(&path).map_err(|err| AppError::io("读取设置文件", &path, err))?;
     let settings: Settings =
         serde_json::from_slice(&raw).map_err(|err| AppError::SettingsInvalid {
@@ -31,17 +29,58 @@ pub fn read_settings(root: &Path) -> Result<Settings, AppError> {
     Ok(settings)
 }
 
-/// Serializes and atomically replaces the project settings file.
+/// Serializes and atomically replaces the settings file.
 ///
 /// # Errors
 ///
-/// Returns [`AppError`] when the settings cannot be serialized or the file cannot be replaced.
+/// Returns [`AppError`] when the settings directory cannot be created, the settings cannot be
+/// serialized, or the file cannot be replaced.
 pub fn write_settings(root: &Path, settings: &Settings) -> Result<(), AppError> {
-    let path = root.join(SETTINGS_FILE);
+    let path = paths::settings_file(root);
+    create_settings_parent(&path)?;
+    let bytes = settings_bytes(settings)?;
+    atomic_write(&path, &bytes)
+}
+
+/// Ensures the settings file exists, creating it with platform defaults on first start.
+///
+/// Concurrent first starts are safe because creating the file exclusively treats an already
+/// existing file as success.
+///
+/// # Errors
+///
+/// Returns [`AppError`] when the parent directory cannot be created, serialization fails, or the
+/// settings file cannot be written.
+pub fn ensure_settings(root: &Path) -> Result<PathBuf, AppError> {
+    let path = paths::settings_file(root);
+    if path.exists() {
+        return Ok(path);
+    }
+    create_settings_parent(&path)?;
+    let bytes = settings_bytes(&paths::default_settings())?;
+    match try_create_file(&path, &bytes) {
+        Ok(()) => {}
+        Err(err) if err.kind() == ErrorKind::AlreadyExists => {}
+        Err(err) => return Err(AppError::io("写入设置文件", &path, err)),
+    }
+    Ok(path)
+}
+
+fn create_settings_parent(path: &Path) -> Result<(), AppError> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent).map_err(|err| AppError::io("创建设置目录", parent, err))?;
+    }
+    Ok(())
+}
+
+fn settings_bytes(settings: &Settings) -> Result<Vec<u8>, AppError> {
     let mut json =
         serde_json::to_string_pretty(settings).map_err(|err| AppError::serialize(&err))?;
     json.push('\n');
-    atomic_write(&path, json.as_bytes())
+    Ok(json.into_bytes())
 }
 
 /// Preset storage plus the persisted first-import marker state.
@@ -126,17 +165,22 @@ pub fn write_presets(root: &Path, presets: &[Preset], initialized: bool) -> Resu
 /// Returns [`AppError`] when the path has no parent directory, the parent is missing, or the
 /// temp file cannot be written or renamed over the destination.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
-    let parent = path.parent().ok_or_else(|| AppError::TargetPathInvalid {
-        reason: format!("路径没有父目录：{}", path.display()),
+    let dest = paths::resolve_write_target(path)?;
+    let parent = dest.parent().ok_or_else(|| AppError::TargetPathInvalid {
+        reason: format!("路径没有父目录：{}", dest.display()),
     })?;
     if !parent.is_dir() {
         return Err(AppError::io(
             "写入文件",
-            path,
+            &dest,
             io::Error::new(ErrorKind::NotFound, "父目录不存在"),
         ));
     }
-    let temp = temp_path(parent, path.file_name());
+    #[cfg(unix)]
+    let original_permissions = fs::metadata(&dest)
+        .ok()
+        .map(|metadata| metadata.permissions());
+    let temp = temp_path(parent, dest.file_name());
     let write_result = write_new_file(&temp, bytes);
     if let Err(err) = write_result {
         return Err(AppError::io(
@@ -145,8 +189,23 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
             cleanup_temp(&temp, err),
         ));
     }
-    if let Err(err) = fs::rename(&temp, path) {
-        return Err(AppError::io("替换文件", path, cleanup_temp(&temp, err)));
+    #[cfg(unix)]
+    if let Some(permissions) = original_permissions {
+        if let Err(err) = fs::set_permissions(&temp, permissions) {
+            return Err(AppError::io(
+                "设置文件权限",
+                &temp,
+                cleanup_temp(&temp, err),
+            ));
+        }
+    }
+    if let Err(err) = fs::rename(&temp, &dest) {
+        return Err(AppError::io("替换文件", &dest, cleanup_temp(&temp, err)));
+    }
+    #[cfg(unix)]
+    if let Err(err) = fs::File::open(parent).and_then(|dir| dir.sync_all()) {
+        let parent = parent.display();
+        eprintln!("警告：同步目录失败 {parent}: {err}");
     }
     Ok(())
 }

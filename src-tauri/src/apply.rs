@@ -20,7 +20,8 @@ pub fn apply_preset(root: &Path, id: &str) -> Result<ApplyResult, AppError> {
         .ok_or_else(|| AppError::PresetNotFound { id: id.to_string() })?;
 
     validate::validate_preset_input(preset)?;
-    let target_path = paths::resolve_target(root, settings.targets.get(preset.target))?;
+    let resolved = paths::resolve_target(root, settings.targets.get(preset.target))?;
+    let target_path = paths::resolve_write_target(&resolved)?;
     if target_path.is_dir() {
         return Err(AppError::TargetPathInvalid {
             reason: format!("目标路径是目录：{}", target_path.display()),

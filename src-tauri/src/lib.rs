@@ -2,9 +2,9 @@
 
 pub mod apply;
 pub mod backup;
-pub mod commands;
 pub mod chat;
 pub mod chat_commands;
+pub mod commands;
 mod config_import;
 pub mod engine;
 pub mod error;
@@ -37,6 +37,7 @@ pub use model::{
 /// cannot be created, or the Tauri runtime fails to start.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let root = paths::discover_root_from_env()?;
+    storage::ensure_settings(&root)?;
     let engine = engine::Engine::new(root.clone());
     engine.initialize_startup();
 

@@ -51,22 +51,7 @@ fn collisions_with_application_owned_paths_are_rejected() {
     let engine = root.engine();
     let before = root.read("switcher.settings.json");
 
-    let colliding = [
-        ("data/presets.json", "targets/ok.json"),
-        ("backups/old.json", "targets/ok.json"),
-        ("exports/old.json", "targets/ok.json"),
-        ("data/webview/x.json", "targets/ok.json"),
-        ("switcher.settings.json", "targets/ok.json"),
-        ("src/main.ts", "targets/ok.json"),
-        ("src-tauri/Cargo.toml", "targets/ok.json"),
-        ("targets/same.json", "targets/same.json"),
-        ("data./presets.json", "targets/ok.json"),
-        ("NUL", "targets/ok.json"),
-        ("COM1.json", "targets/ok.json"),
-        (".", "targets/ok.json"),
-    ];
-
-    for (opencode, omo) in colliding {
+    let assert_rejected = |opencode: &str, omo: &str| {
         let error = engine
             .save_settings(settings(opencode, omo, Theme::System))
             .expect_err("collision must be rejected");
@@ -77,9 +62,77 @@ fn collisions_with_application_owned_paths_are_rejected() {
             ),
             "case {opencode}: {error}"
         );
+    };
+
+    for (opencode, omo) in [
+        ("data/presets.json", "targets/ok.json"),
+        ("backups/old.json", "targets/ok.json"),
+        ("exports/old.json", "targets/ok.json"),
+        ("data/webview/x.json", "targets/ok.json"),
+        ("switcher.settings.json", "targets/ok.json"),
+        ("src/main.ts", "targets/ok.json"),
+        ("src-tauri/Cargo.toml", "targets/ok.json"),
+        ("targets/same.json", "targets/same.json"),
+        (".", "targets/ok.json"),
+    ] {
+        assert_rejected(opencode, omo);
+    }
+
+    #[cfg(windows)]
+    for (opencode, omo) in [
+        ("data./presets.json", "targets/ok.json"),
+        ("NUL", "targets/ok.json"),
+        ("COM1.json", "targets/ok.json"),
+    ] {
+        assert_rejected(opencode, omo);
     }
 
     assert_eq!(root.read("switcher.settings.json"), before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_paths_are_case_sensitive_and_windows_names_are_allowed() {
+    use std::path::Path;
+
+    let root = TestRoot::new("settings-linux-case");
+    root.seed_settings("targets/opencode.json", "targets/omo.json", "system");
+    let engine = root.engine();
+
+    let snapshot = engine
+        .save_settings(settings(
+            "targets/NUL.json",
+            "targets/COM1.json",
+            Theme::System,
+        ))
+        .expect("Windows device names are ordinary files on Linux");
+    assert_eq!(snapshot.settings.targets.opencode, "targets/NUL.json");
+
+    let snapshot = engine
+        .save_settings(settings(
+            "targets/Case.json",
+            "targets/case.json",
+            Theme::Dark,
+        ))
+        .expect("case-differing targets are distinct on Linux");
+    assert_eq!(snapshot.settings.targets.omo, "targets/case.json");
+
+    engine
+        .save_settings(settings(
+            "data./presets.json",
+            "targets/ok.json",
+            Theme::System,
+        ))
+        .expect("trailing dot directory name is ordinary on Linux");
+
+    assert!(!paths::same_path(
+        Path::new("targets/Case.json"),
+        Path::new("targets/case.json")
+    ));
+    assert!(!paths::is_within(
+        Path::new("Data/presets.json"),
+        Path::new("data")
+    ));
 }
 
 #[test]
