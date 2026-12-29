@@ -1,0 +1,372 @@
+name: Linux deb build and QA
+
+on:
+  push:
+    branches: [feat/linux-port]
+  workflow_dispatch:
+
+concurrency:
+  group: "linux-deb-${{ github.ref }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux-deb:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CI: "true"
+      CARGO_TERM_COLOR: "never"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare QA directories and source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .qa-linux/evidence .qa-linux/pkg .qa-linux/evidence/source-snapshot
+          cp .github/workflows/linux-deb.yml .qa-linux/evidence/source-snapshot/linux-deb.yml
+          cp -r tests/linux-e2e .qa-linux/evidence/source-snapshot/linux-e2e
+          echo "Commit SHA: ${{ github.sha }}" | tee .qa-linux/evidence/commit-sha.txt
+
+      - name: Install system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            librsvg2-common \
+            patchelf \
+            webkit2gtk-driver \
+            xvfb \
+            x11-utils \
+            xdotool \
+            scrot \
+            dbus-x11 \
+            fonts-noto-cjk \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            python3
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Install JS dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun --version | tee .qa-linux/evidence/bun-version.txt
+          bun install --frozen-lockfile 2>&1 | tee .qa-linux/evidence/bun-install.log
+
+      - name: Frontend type check
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run check 2>&1 | tee .qa-linux/evidence/bun-check.log
+
+      - name: Bun unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun test 2>&1 | tee .qa-linux/evidence/bun-test.log
+
+      - name: Frontend production build
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run build 2>&1 | tee .qa-linux/evidence/bun-build.log
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache tauri-driver binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.2.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install tauri-driver 2.2.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          if [ ! -x "$HOME/.cargo/bin/tauri-driver" ]; then
+            cargo install tauri-driver --version 2.2.0 --locked
+          fi
+          test -x "$HOME/.cargo/bin/tauri-driver"
+          echo "tauri-driver 2.2.0 (crates.io max_stable_version)" | tee .qa-linux/evidence/tauri-driver-version.txt
+          "$HOME/.cargo/bin/tauri-driver" --help | tee .qa-linux/evidence/tauri-driver-help.txt
+
+      - name: Rust tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path src-tauri/Cargo.toml 2>&1 | tee .qa-linux/evidence/cargo-test.log
+
+      - name: Rust clippy
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings 2>&1 | tee .qa-linux/evidence/cargo-clippy.log
+
+      - name: Rust fmt check
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check 2>&1 | tee .qa-linux/evidence/cargo-fmt.log
+
+      - name: Build .deb bundle and verify metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run tauri build -- --bundles deb 2>&1 | tee .qa-linux/evidence/tauri-build-deb.log
+          DEB_PATH=$(find src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' | head -n 1)
+          if [ -z "$DEB_PATH" ] || [ ! -f "$DEB_PATH" ]; then
+            echo "No .deb package produced under src-tauri/target/release/bundle/deb" >&2
+            exit 1
+          fi
+          ARCH=$(dpkg-deb -f "$DEB_PATH" Architecture)
+          VERSION=$(dpkg-deb -f "$DEB_PATH" Version)
+          echo "Built $DEB_PATH Architecture=$ARCH Version=$VERSION"
+          test "$ARCH" = "amd64"
+          test "$VERSION" = "1.0.0"
+          dpkg-deb -I "$DEB_PATH" | tee .qa-linux/evidence/dpkg-deb-info.txt
+          dpkg-deb -c "$DEB_PATH" | tee .qa-linux/evidence/dpkg-deb-contents.txt
+          grep -q '/usr/bin/omo-config-switcher' .qa-linux/evidence/dpkg-deb-contents.txt
+          grep -q '\.desktop' .qa-linux/evidence/dpkg-deb-contents.txt
+          grep -Eq 'icons/.*\.png' .qa-linux/evidence/dpkg-deb-contents.txt
+          cp "$DEB_PATH" .qa-linux/pkg/OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
+          DEB_SHA256=$(sha256sum .qa-linux/pkg/OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb | cut -d' ' -f1)
+          sha256sum .qa-linux/pkg/OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb | cut -d' ' -f1 > .qa-linux/evidence/deb-sha256.txt
+          echo "DEB_SHA256=$DEB_SHA256"
+          {
+            echo "### Linux .deb package"
+            echo "- Asset: OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb"
+            echo "- Architecture: $ARCH"
+            echo "- Version: $VERSION"
+            echo "- DEB_SHA256=$DEB_SHA256"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install .deb with apt and verify runtime linkage
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd .qa-linux/pkg && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb") 2>&1 | tee .qa-linux/evidence/deb-install.log
+          test -x /usr/bin/omo-config-switcher
+          file /usr/bin/omo-config-switcher | tee .qa-linux/evidence/file-binary.txt
+          ldd /usr/bin/omo-config-switcher | tee .qa-linux/evidence/ldd.txt
+          if grep -q 'not found' .qa-linux/evidence/ldd.txt; then
+            echo "Unresolved shared libraries in /usr/bin/omo-config-switcher" >&2
+            exit 1
+          fi
+          ls -la /usr/share/applications/ | tee .qa-linux/evidence/desktop-files.txt
+          grep -rl 'omo-config-switcher' /usr/share/applications/ | tee .qa-linux/evidence/desktop-matches.txt
+          test -s .qa-linux/evidence/desktop-matches.txt
+
+      - name: Run real GUI E2E (S1-S4) under Xvfb
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          mkdir -p .qa-linux/evidence
+          export TAURI_DRIVER_BIN="$(command -v tauri-driver)"
+          export WEBKIT_WEBDRIVER_BIN="$(command -v WebKitWebDriver)"
+          export BUN_BIN="$(command -v bun)"
+          xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session -- bash tests/linux-e2e/run-linux-e2e.sh 2>&1 | tee .qa-linux/evidence/e2e-run.log
+
+      - name: Finalize QA evidence
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p .qa-linux/evidence/source-snapshot
+          cp .github/workflows/linux-deb.yml .qa-linux/evidence/source-snapshot/linux-deb.yml 2>/dev/null
+          cp -r tests/linux-e2e .qa-linux/evidence/source-snapshot/linux-e2e 2>/dev/null
+          pkill -9 -f '^/usr/bin/omo-config-switcher( |$)' 2>/dev/null
+          pkill -9 -x WebKitWebDriver 2>/dev/null
+          pkill -9 -x tauri-driver 2>/dev/null
+          if [ -f .qa-linux/evidence/e2e-report.json ]; then
+            python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          with open('.qa-linux/evidence/e2e-report.json', encoding='utf-8') as f:
+              report = json.load(f)
+          print('### Linux GUI E2E summary\n')
+          for name, item in report.get('scenarios', {}).items():
+              print(f"- {name}: **{item.get('status')}** ({item.get('durationMs', 0)} ms)")
+          PY
+          fi
+          exit 0
+
+      - name: Upload Linux .deb package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb-package
+          path: .qa-linux/pkg/OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Linux QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-evidence-linux
+          path: .qa-linux/evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Frontend type check
+        run: bun run check
+
+      - name: Bun unit tests
+        run: bun test
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Rust tests (Windows)
+        shell: bash
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Rust clippy (Windows)
+        shell: bash
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+  release:
+    needs: [linux-deb, windows-tests]
+    if: success()
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Linux package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-deb-package
+          path: dist-linux
+
+      - name: Download Linux QA evidence artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: qa-evidence-linux
+          path: qa-evidence
+
+      - name: Verify integrity and package release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB_NAME="OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb"
+          test -f "dist-linux/$DEB_NAME"
+          test -f qa-evidence/deb-sha256.txt
+          actual=$(sha256sum "dist-linux/$DEB_NAME" | cut -d' ' -f1)
+          expected=$(tr -d '[:space:]' < qa-evidence/deb-sha256.txt)
+          echo "Recomputed SHA256: $actual"
+          echo "Expected SHA256:   $expected"
+          test "$actual" = "$expected"
+          printf '%s  %s\n' "$actual" "$DEB_NAME" > dist-linux/SHA256SUMS.txt
+          (cd dist-linux && sha256sum -c SHA256SUMS.txt)
+          tar -czf dist-linux/qa-evidence-linux.tar.gz -C qa-evidence .
+          {
+            echo "## OMO Config Switcher v1.0.0 — Linux x64 (.deb) Pre-release"
+            echo
+            echo "Linux amd64 .deb package for OMO Config Switcher 1.0.0. This is a separate pre-release and does not touch the Windows release v1.0.0."
+            echo
+            echo "- Commit SHA: ${GITHUB_SHA}"
+            echo "- Package: $DEB_NAME (Architecture amd64, Version 1.0.0)"
+            echo "- SHA256: $actual"
+            echo
+            echo "### Install"
+            echo
+            echo "sudo apt install ./$DEB_NAME"
+            echo
+            echo "### Runtime dependencies"
+            echo
+            echo "WebKitGTK 4.1 and GTK 3 are declared in the .deb Depends and installed automatically by apt; GStreamer base/good plugins (gstreamer1.0-plugins-base, gstreamer1.0-plugins-good) provide operation sound playback. OpenCode CLI (opencode) is needed for model list reading and chat database CLI discovery."
+            echo
+            echo "### XDG data and config locations"
+            echo
+            echo "Settings file: ~/.config/omo-config-switcher/switcher.settings.json (honours XDG_CONFIG_HOME: \$XDG_CONFIG_HOME/omo-config-switcher/switcher.settings.json). Presets, backups (backups/ and backups/chat/), exports and WebView data (data/webview) live under ~/.local/share/omo-config-switcher/ (honours XDG_DATA_HOME: \$XDG_DATA_HOME/omo-config-switcher/)."
+            echo
+            echo "### SHA256 verification"
+            echo
+            echo "Run sha256sum -c SHA256SUMS.txt to verify the downloaded .deb."
+            echo
+            echo "### QA evidence contents (qa-evidence-linux.tar.gz)"
+            echo
+            echo "- e2e-report.json: machine-readable S1–S4 scenario results, assertions, durations and commit SHA."
+            echo "- screenshots/s1-after-apply.png (+ -x11): S1 preset applied, host target written, active badge visible."
+            echo "- screenshots/s1-after-restore.png (+ -x11): S1 dirty external edit cancelled then restored to exact launch bytes."
+            echo "- screenshots/s2-invalid-json.png (+ -x11): S2 case-only target paths saved/restored and invalid JSON preset rejected."
+            echo "- screenshots/s3-chat-discovered.png, s3-blocked-running.png, s3-after-delete.png (+ -x11): S3 CLI DB discovery, running-process delete block, warning acknowledgement, backup and confirmed delete."
+            echo "- screenshots/s4-models.png (+ -x11): S4 model list loaded via fake OpenCode CLI with isolated OPENCODE_CONFIG and cwd, plus --refresh verification."
+            echo "- tauri-driver-S1.log … tauri-driver-S4.log, e2e-run.log, dpkg-deb-info.txt, dpkg-deb-contents.txt, deb-sha256.txt, ldd.txt, file-binary.txt, cargo-test.log, cargo-clippy.log, cargo-fmt.log, bun-test.log, source-snapshot/."
+          } > dist-linux/release-notes-linux.md
+
+      - name: Publish GitHub pre-release v1.0.0-linux
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! command -v gh >/dev/null 2>&1; then
+            echo "gh CLI missing from runner image; downloading official gh v2.65.0 release tarball" >&2
+            GH_VERSION="2.65.0"
+            curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" -o "$RUNNER_TEMP/gh.tar.gz"
+            mkdir -p "$RUNNER_TEMP/gh"
+            tar -xzf "$RUNNER_TEMP/gh.tar.gz" -C "$RUNNER_TEMP/gh"
+            echo "$RUNNER_TEMP/gh/gh_${GH_VERSION}_linux_amd64/bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/gh/gh_${GH_VERSION}_linux_amd64/bin:$PATH"
+          fi
+          gh --version
+          if gh release view v1.0.0-linux >/dev/null 2>&1; then
+            gh release edit v1.0.0-linux --title "OMO Config Switcher v1.0.0 (Linux x64 .deb)" --prerelease --notes-file dist-linux/release-notes-linux.md
+          else
+            gh release create v1.0.0-linux --target "$GITHUB_SHA" --title "OMO Config Switcher v1.0.0 (Linux x64 .deb)" --prerelease --notes-file dist-linux/release-notes-linux.md
+          fi
+          gh release upload v1.0.0-linux --clobber dist-linux/OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb dist-linux/SHA256SUMS.txt dist-linux/qa-evidence-linux.tar.gz
