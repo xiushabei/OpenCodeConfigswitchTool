@@ -137,16 +137,6 @@ swaymsg -t get_version | tee "$EVIDENCE_DIR/sway-version.txt"
 "$SWAY_BIN" -v | tee -a "$EVIDENCE_DIR/sway-version.txt"
 swaymsg -t get_outputs > "$EVIDENCE_DIR/wayland-initial-outputs.json"
 
-# Use a larger headless output so default window placement keeps SSD titlebars on screen.
-swaymsg output '*' mode --custom 1600x1000 >/dev/null 2>&1 || true
-for _ in $(seq 1 50); do
-  if swaymsg -t get_outputs 2>/dev/null | python3 -c 'import sys, json; outs = json.load(sys.stdin); raise SystemExit(0 if outs and outs[0]["rect"]["width"] >= 1500 and outs[0]["rect"]["height"] >= 1000 else 1)' 2>/dev/null; then
-    break
-  fi
-  sleep 0.1
-done
-swaymsg -t get_outputs > "$EVIDENCE_DIR/wayland-outputs-configured.json"
-swaymsg -t get_outputs | python3 -c 'import sys, json; outs = json.load(sys.stdin); raise SystemExit(0 if outs and outs[0]["rect"]["width"] >= 1500 and outs[0]["rect"]["height"] >= 1000 else "Headless output mode did not reach 1600x1000: " + repr(outs))'
 
 # Force GDK on Wayland; use software GL for headless CI (compositing left enabled as on real Wayland desktops).
 export GDK_BACKEND=wayland

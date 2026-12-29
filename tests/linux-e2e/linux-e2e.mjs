@@ -974,6 +974,34 @@ function findAppTreeNode(tree, pid) {
   );
 }
 
+async function placeWaylandWindowForScreenshots() {
+  const outputs = JSON.parse(swayIpc(['-t', 'get_outputs']));
+  const outRect = outputs[0].rect;
+  const node = await waitFor('Wayland app window present in Sway tree for placement', async () => {
+    const appPids = switcherAppPids();
+    return appPids.length > 0 ? findAppTreeNode(swayTree(), appPids[0]) : false;
+  }, 15000);
+  swayIpc([`[con_id=${node.id}]`, 'floating', 'enable']);
+  swayIpc([`[con_id=${node.id}]`, 'resize', 'set', '1080', '640']);
+  swayIpc([`[con_id=${node.id}]`, 'move', 'absolute', 'position', '60', '45']);
+  return waitFor(
+    'floating window placed with titlebar inside compositor output',
+    async () => {
+      const candidate = findAppTreeNode(swayTree(), node.pid || switcherAppPids()[0]);
+      if (!candidate || !candidate.deco_rect || !candidate.rect) return false;
+      const r = candidate.rect;
+      const d = candidate.deco_rect;
+      const fits =
+        d.y >= 0 &&
+        r.y >= 0 &&
+        d.height >= 15 &&
+        r.y + r.height <= outRect.height &&
+        r.x + r.width <= outRect.width;
+      return fits ? candidate : false;
+    },
+    15000,
+  );
+}
 async function scenarioW1(client, assertions) {
   const manifest = readManifest();
   const waylandDisplay = process.env.WAYLAND_DISPLAY || '';
@@ -1026,29 +1054,8 @@ async function scenarioW1(client, assertions) {
     typeof node.app_id === 'string' && node.app_id.length > 0,
     `Wayland app_id is non-empty: ${JSON.stringify(node.app_id)}`,
   );
-
-  const outputs = JSON.parse(swayIpc(['-t', 'get_outputs']));
-  const outRect = outputs[0].rect;
-  swayIpc([`[con_id=${node.id}]`, 'floating', 'enable']);
-  swayIpc([`[con_id=${node.id}]`, 'resize', 'set', '1080', '640']);
-  swayIpc([`[con_id=${node.id}]`, 'move', 'absolute', 'position', '60', '45']);
-  node = await waitFor(
-    'floating window placed with titlebar inside compositor output',
-    async () => {
-      const candidate = findAppTreeNode(swayTree(), appPid);
-      if (!candidate || !candidate.deco_rect || !candidate.rect) return false;
-      const r = candidate.rect;
-      const d = candidate.deco_rect;
-      const fits =
-        d.y >= 0 &&
-        r.y >= 0 &&
-        d.height >= 15 &&
-        r.y + r.height <= outRect.height &&
-        r.x + r.width <= outRect.width;
-      return fits ? candidate : false;
-    },
-    15000,
-  );
+  node = await placeWaylandWindowForScreenshots();
+  const outRect = JSON.parse(swayIpc(['-t', 'get_outputs']))[0].rect;
   assertStep(
     assertions,
     (node.name === 'OMO Config Switcher' || node.title === 'OMO Config Switcher') &&
@@ -1199,6 +1206,9 @@ async function runScenario(id, scenarioFn) {
     await startDriver(id);
     client = await WDSession.create(APP_BIN, id);
     activeSession = client;
+    if (process.env.E2E_MODE === 'wayland') {
+      await placeWaylandWindowForScreenshots();
+    }
     await scenarioFn(client, entry.assertions);
     entry.status = 'pass';
     console.log(`=== ${id} PASSED (${Date.now() - startedAt} ms) ===`);
