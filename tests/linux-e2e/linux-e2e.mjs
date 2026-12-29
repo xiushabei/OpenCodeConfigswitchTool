@@ -968,7 +968,7 @@ function collectTreeNodes(node, out = []) {
 function findAppTreeNode(tree, pid) {
   const nodes = collectTreeNodes(tree);
   return (
-    nodes.find((n) => n.title === 'OMO Config Switcher' && Number(n.pid) === Number(pid)) ||
+    nodes.find((n) => (n.name === 'OMO Config Switcher' || n.title === 'OMO Config Switcher') && Number(n.pid) === Number(pid)) ||
     nodes.find((n) => n.app_id && Number(n.pid) === Number(pid)) ||
     null
   );
@@ -1015,7 +1015,7 @@ async function scenarioW1(client, assertions) {
     `Sway tree has 0 xwayland shell surfaces (XWayland disabled: xwaylandNodes=${xwaylandNodes.length})`,
   );
 
-  const node = findAppTreeNode(tree, appPid);
+  let node = findAppTreeNode(tree, appPid);
   assertStep(
     assertions,
     node !== null && node.shell === 'xdg_shell' && (node.window === null || node.window === undefined),
@@ -1025,6 +1025,36 @@ async function scenarioW1(client, assertions) {
     assertions,
     typeof node.app_id === 'string' && node.app_id.length > 0,
     `Wayland app_id is non-empty: ${JSON.stringify(node.app_id)}`,
+  );
+
+  const outputs = JSON.parse(swayIpc(['-t', 'get_outputs']));
+  const outRect = outputs[0].rect;
+  swayIpc([`[con_id=${node.id}]`, 'floating', 'enable']);
+  swayIpc([`[con_id=${node.id}]`, 'resize', 'set', '1080', '640']);
+  swayIpc([`[con_id=${node.id}]`, 'move', 'absolute', 'position', '60', '45']);
+  node = await waitFor(
+    'floating window placed with titlebar inside compositor output',
+    async () => {
+      const candidate = findAppTreeNode(swayTree(), appPid);
+      if (!candidate || !candidate.deco_rect || !candidate.rect) return false;
+      const r = candidate.rect;
+      const d = candidate.deco_rect;
+      const fits =
+        d.y >= 0 &&
+        r.y >= 0 &&
+        d.height >= 15 &&
+        r.y + r.height <= outRect.height &&
+        r.x + r.width <= outRect.width;
+      return fits ? candidate : false;
+    },
+    15000,
+  );
+  assertStep(
+    assertions,
+    (node.name === 'OMO Config Switcher' || node.title === 'OMO Config Switcher') &&
+      node.deco_rect.height >= 15 &&
+      node.deco_rect.y >= 0,
+    `Wayland window titlebar decoration rect (${node.deco_rect.width}x${node.deco_rect.height} at y=${node.deco_rect.y}) is inside compositor output (${outRect.width}x${outRect.height}) and titled "${node.name || node.title}"`,
   );
   fs.writeFileSync(
     path.join(EVIDENCE_DIR, 'wayland-w1-window-node.json'),

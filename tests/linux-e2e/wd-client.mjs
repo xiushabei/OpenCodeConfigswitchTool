@@ -218,6 +218,26 @@ export class WDSession {
   }
 
   async screenshot(name, evidenceDir) {
+    try {
+      await waitFor(
+        `finite CSS animations settled before screenshot ${name}`,
+        async () =>
+          this.execute(`
+            if (typeof document.getAnimations !== 'function') return true;
+            let anims;
+            try { anims = document.getAnimations({ subtree: true }); } catch (e) { anims = document.getAnimations(); }
+            return anims.every((a) => {
+              if (!a.effect || typeof a.effect.getComputedTiming !== 'function') return true;
+              const t = a.effect.getComputedTiming();
+              return t.iterations === Infinity || (a.playState !== 'running' && a.playState !== 'pending');
+            });
+          `),
+        8000,
+        100,
+      );
+    } catch (error) {
+      this.warnings.push(`Animation settle wait warning for ${name}: ${error.message}`);
+    }
     const waylandMode = process.env.E2E_SCREENSHOT_MODE === 'wayland';
     const dir = waylandMode
       ? path.join(evidenceDir, 'screenshots', 'wayland')
