@@ -177,6 +177,7 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
+          APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2"
           (cd .qa-linux/pkg && sudo env DEBIAN_FRONTEND=noninteractive apt-get $APT_OPTS install -y "./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb") 2>&1 | tee .qa-linux/evidence/deb-install.log
           test -x /usr/bin/omo-config-switcher
           file /usr/bin/omo-config-switcher | tee .qa-linux/evidence/file-binary.txt
