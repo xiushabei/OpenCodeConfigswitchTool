@@ -1,10 +1,17 @@
+#[cfg(windows)]
 use std::io::Read;
+#[cfg(windows)]
 use std::process::{Command, Stdio};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
-use super::error::{ChatError, ChatResult};
+#[cfg(windows)]
+use super::error::ChatError;
+use super::error::ChatResult;
 
+#[cfg(windows)]
 const TIMEOUT: Duration = Duration::from_secs(8);
+#[cfg(windows)]
 const MAX_OUTPUT: usize = 1024 * 1024;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -13,18 +20,17 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 ///
 /// # Errors
 ///
-/// Returns [`ChatError::Blocked`] when `tasklist` cannot run, times out, exits unsuccessfully, or
-/// prints output that cannot be parsed. Callers must treat this as "running" and refuse deletion.
+/// Returns `ChatError::Blocked` when the platform process check cannot run or read process data
+/// reliably, or on Windows when `tasklist` times out, fails, or cannot be parsed. Callers must
+/// treat this as "running" and refuse deletion.
 pub fn opencode_running() -> ChatResult<bool> {
     #[cfg(windows)]
     {
         run_tasklist()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        Err(ChatError::Blocked {
-            reason: "当前平台无法可靠检查 OpenCode 进程，已阻止删除。".to_string(),
-        })
+        super::process_linux::opencode_running()
     }
 }
 

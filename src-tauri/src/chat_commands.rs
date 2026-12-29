@@ -8,7 +8,7 @@ use crate::chat::{
 };
 use crate::engine::Engine;
 
-/// Locates candidate chat databases. A full-drive scan is cached per process and only runs when
+/// Locates candidate chat databases. A filesystem search is cached per process and only runs when
 /// the environment, CLI, and default paths all miss.
 ///
 /// # Errors
@@ -33,13 +33,12 @@ pub async fn list_chat_sessions(
     sort: String,
     descending: bool,
 ) -> Result<SessionList, String> {
+    let path = db_path(&path);
     let sort = Sort::parse(&sort).ok_or_else(|| format!("排序方式无效：{sort}"))?;
-    tauri::async_runtime::spawn_blocking(move || {
-        chat::list_sessions(&PathBuf::from(path), sort, descending)
-    })
-    .await
-    .map_err(|err| format!("会话列表任务异常结束：{err}"))?
-    .map_err(|err| err.to_string())
+    tauri::async_runtime::spawn_blocking(move || chat::list_sessions(&path, sort, descending))
+        .await
+        .map_err(|err| format!("会话列表任务异常结束：{err}"))?
+        .map_err(|err| err.to_string())
 }
 
 /// Reads one session with bounded text, tool summaries, and no raw base64 payloads.
@@ -50,12 +49,11 @@ pub async fn list_chat_sessions(
 /// fails.
 #[tauri::command]
 pub async fn read_chat_session(path: String, session_id: String) -> Result<SessionRead, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        chat::read_session(&PathBuf::from(path), &session_id)
-    })
-    .await
-    .map_err(|err| format!("会话内容任务异常结束：{err}"))?
-    .map_err(|err| err.to_string())
+    let path = db_path(&path);
+    tauri::async_runtime::spawn_blocking(move || chat::read_session(&path, &session_id))
+        .await
+        .map_err(|err| format!("会话内容任务异常结束：{err}"))?
+        .map_err(|err| err.to_string())
 }
 
 /// Recomputes the descendant set, its size, and the live process block state.
@@ -68,8 +66,9 @@ pub async fn preview_chat_delete(
     path: String,
     session_id: String,
 ) -> Result<DeletePreview, String> {
+    let path = db_path(&path);
     tauri::async_runtime::spawn_blocking(move || {
-        let mut preview = chat::preview_delete(&PathBuf::from(path), &session_id)?;
+        let mut preview = chat::preview_delete(&path, &session_id)?;
         preview.blocked_reason = match chat::opencode_running() {
             Ok(true) => Some("检测到 OpenCode 正在运行，请完全退出后再删除。".to_string()),
             Ok(false) => None,
@@ -106,6 +105,7 @@ pub async fn delete_chat_session(
         backup_before_delete: backup_before_delete.unwrap_or(true),
     };
     let root = engine.root().to_path_buf();
+    let path = db_path(&path);
     tauri::async_runtime::spawn_blocking(move || {
         if chat::opencode_running()? {
             return Err(ChatError::Blocked {
@@ -113,7 +113,7 @@ pub async fn delete_chat_session(
             });
         }
         chat::execute_delete_with_options(
-            &PathBuf::from(path),
+            &path,
             &root,
             &session_id,
             &confirmed_session_ids,
@@ -123,4 +123,39 @@ pub async fn delete_chat_session(
     .await
     .map_err(|err| format!("删除任务异常结束：{err}"))?
     .map_err(|err| err.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn db_path(raw: &str) -> PathBuf {
+    crate::paths::expand_home(raw.trim())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn db_path(raw: &str) -> PathBuf {
+    PathBuf::from(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::db_path;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_db_path_trims_outer_whitespace() {
+        assert_eq!(
+            db_path("  /tmp/opencode.db  "),
+            PathBuf::from("/tmp/opencode.db")
+        );
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn non_linux_db_path_keeps_raw_input() {
+        assert_eq!(
+            db_path("  /tmp/opencode.db  "),
+            PathBuf::from("  /tmp/opencode.db  ")
+        );
+    }
 }

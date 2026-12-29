@@ -10,7 +10,10 @@ mod json_text;
 mod list;
 mod parse;
 mod process;
+#[cfg(target_os = "linux")]
+mod process_linux;
 mod read;
+mod scan;
 mod schema;
 mod schema_detect;
 mod types;
