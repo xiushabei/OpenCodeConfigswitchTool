@@ -22,9 +22,7 @@ fn usable_home(home: Option<&Path>) -> Option<&Path> {
 pub fn data_root_in(xdg_data_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     usable_xdg_dir(xdg_data_home)
         .map(|dir| dir.join(APP_DIR))
-        .or_else(|| {
-            usable_home(home).map(|home| home.join(".local/share").join(APP_DIR))
-        })
+        .or_else(|| usable_home(home).map(|home| home.join(".local/share").join(APP_DIR)))
 }
 
 /// Computes the XDG config settings file from injected `XDG_CONFIG_HOME` and home values.
@@ -120,9 +118,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{
-        data_root_in, default_settings_in, settings_file_in, xdg_settings_file_in,
-    };
+    use super::{data_root_in, default_settings_in, settings_file_in, xdg_settings_file_in};
     use crate::model::{Theme, SETTINGS_FILE};
 
     struct TempDir {
@@ -230,7 +226,10 @@ mod tests {
             default_settings_in(Some(Path::new(""))),
             default_settings_in(Some(Path::new("relative/xdg"))),
         ] {
-            assert_eq!(fallback.targets.opencode, "~/.config/opencode/opencode.json");
+            assert_eq!(
+                fallback.targets.opencode,
+                "~/.config/opencode/opencode.json"
+            );
             assert_eq!(fallback.targets.omo, "~/.omo/omo.jsonc");
             assert_eq!(fallback.theme, Theme::System);
         }
