@@ -2,19 +2,27 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-Windows Tauri 2 桌面应用，分别管理 OpenCode 和 oh-my-openagent 的 JSON 配置预设。界面采用 Material Design 3 配色、组件状态和 Material Symbols 图标，支持浅色、深色和跟随系统。
+跨平台 Tauri 2 桌面应用（支持 Windows x64 便携版和 Linux x64 `.deb`），分别管理 OpenCode 和 oh-my-openagent 的 JSON 配置预设。界面采用 Material Design 3 配色、组件状态和 Material Symbols 图标，支持浅色、深色和跟随系统。
 
 ## 下载运行
 
 从 [GitHub Releases](https://github.com/xiushabei/OpenCodeConfigswitchTool/releases/latest) 下载 Windows x64 便携 ZIP，解压到可写目录，双击 `omo-config-switcher.exe`。请将包内的 `switcher.settings.json` 保留在 EXE 同目录。需要 Microsoft Edge WebView2 Runtime，Windows 11 通常已安装；首次启动前可编辑设置文件里的目标路径。
 
+Linux x64（`amd64`）`.deb` 安装包在独立预发布页 [v1.0.0-linux](https://github.com/xiushabei/OpenCodeConfigswitchTool/releases/tag/v1.0.0-linux) 提供（不影响 `v1.0.0` 的 Windows 资产）。适用于 Ubuntu 22.04/24.04 及更新版本、Debian 12 及更新版本。下载 `OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb` 后安装：
+
+```bash
+sudo apt install ./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
+```
+
+`apt` 会按包内 `Depends` 自动安装 WebKitGTK 4.1、GTK 3 与操作音效所需的 GStreamer 插件，安装后在应用菜单启动或运行 `/usr/bin/omo-config-switcher`。包同时提供 `SHA256SUMS.txt`（用 `sha256sum -c SHA256SUMS.txt` 核对）和记录真实 GUI 自动化结果的 `qa-evidence-linux.tar.gz`。极简系统若中文显示方框，可另装中文字体 `sudo apt install fonts-noto-cjk`。“模型列表”和聊天数据库的 CLI 路径探测需要在系统或用户 bin 目录（含 `~/.opencode/bin`、`~/.local/bin`、`~/.bun/bin`）中找到 `opencode` 命令。
+
 发布版不会弹出命令行窗口，界面禁用浏览器右键菜单，复制/粘贴键盘快捷键仍可使用。当前应用界面为中文，提供中英文使用说明。
 
 操作音效可在“设置 → 操作音效”中开关，开关状态在本机保存。点击、成功和失败使用不同的本地音效，编辑文本及启动时不发声。音效素材来自 [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds)，使用 CC0 许可并随程序离线打包。
 
-## 启动
+## 启动与构建
 
-需要 Node.js 或 Bun、Rust MSVC 工具链、Microsoft C++ Build Tools（“使用 C++ 的桌面开发”）和 WebView2。Windows 11 通常已有 WebView2。Windows 构建要求以 [Tauri 官方文档](https://v2.tauri.app/start/prerequisites/) 为准。
+Windows 开发需要 Node.js 或 Bun、Rust MSVC 工具链、Microsoft C++ Build Tools（“使用 C++ 的桌面开发”）和 WebView2。Windows 11 通常已有 WebView2。Windows 构建要求以 [Tauri 官方文档](https://v2.tauri.app/start/prerequisites/) 为准。
 
 ```powershell
 bun install
@@ -22,21 +30,39 @@ Copy-Item switcher.settings.example.json switcher.settings.json
 bun run tauri dev
 ```
 
-前端检查与生产构建：
+前端检查与生产构建（Windows 或 Linux 通用）：
 
-```powershell
+```bash
 bun run check
+bun test
 bun run build
 bun run tauri build
 ```
 
-Rust 文件行为测试：`cargo test --manifest-path src-tauri/Cargo.toml`。1.0.0 已通过 117 项 Rust 测试、56 项 Bun 测试、严格 Clippy和前端生产构建；聊天缩放与删除界面另有隔离浏览器验证。
+Linux 构建 `.deb` 在 Ubuntu 22.04/24.04 或 Debian 12 上按 [Tauri 官方前置依赖](https://v2.tauri.app/start/prerequisites/) 准备系统库和 Rust 工具链，然后执行（注意参数不要再额外加 `--` 分隔符）：
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+bun install --frozen-lockfile
+bun run check
+bun test
+./node_modules/.bin/tauri build --bundles deb
+```
+
+产出的 `.deb` 位于 `src-tauri/target/release/bundle/deb/`。Linux 只生成 `.deb` 包，Windows 配置仍保持 `bundle.active: false`（只生成便携可执行文件）；`.github/workflows/linux-deb.yml` 在推送到 `feat/linux-port` 分支时自动完成 Linux 测试、`.deb` 构建安装、Xvfb 下真实 GUI 自动化验证与 Windows 回归测试，全部通过后才更新 `v1.0.0-linux` 预发布。
+
+Rust 测试与严格 lint：`cargo test --manifest-path src-tauri/Cargo.toml`，`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`。当前代码在 GitHub Actions 实测通过：Linux（`ubuntu-22.04`）144 项 Rust 测试、Windows（`windows-latest`）129 项 Rust 测试（差异来自平台专属测试门控）、61 项 Bun 测试、`cargo fmt --check`、严格 Clippy 和前端生产构建，并在 Linux Xvfb 下通过了安装后真实 `.deb` 界面的预设切换/还原、路径边界、聊天库进程保护与删除备份、模型列表读取全流程验证。
 
 单独运行 `bun run dev` 只提供浏览器界面预览；配置文件操作需要 Tauri 桌面环境。
 
 ## 数据与目标路径
 
-项目根目录中的 `switcher.settings.json` 保存两个目标路径和主题。默认目标如下，`~` 在运行时解析为当前 Windows 用户目录：
+Windows 便携版的项目根目录中的 `switcher.settings.json` 保存两个目标路径和主题（`~` 解析为当前 Windows 用户目录）。Linux 版把设置和数据分开存放在 XDG 目录：
+
+- **设置文件**：`$XDG_CONFIG_HOME/omo-config-switcher/switcher.settings.json`（未设置 `XDG_CONFIG_HOME` 时为 `~/.config/omo-config-switcher/switcher.settings.json`），首次启动不存在时自动按默认配置创建。
+- **应用数据根目录（项目根 `root`）**：`$XDG_DATA_HOME/omo-config-switcher`（未设置 `XDG_DATA_HOME` 时为 `~/.local/share/omo-config-switcher`），内部沿用 `data/presets.json`、`data/webview`、`backups/`、`exports/`；界面上显示的根路径就是该数据目录。
+
+默认目标如下，`~` 在运行时解析为当前用户主目录（设置 `XDG_CONFIG_HOME` 时 Linux 的 OpenCode 默认目标为该目录下的 `opencode/opencode.json` 绝对路径）：
 
 ```json
 {
@@ -48,9 +74,7 @@ Rust 文件行为测试：`cargo test --manifest-path src-tauri/Cargo.toml`。1.
 }
 ```
 
-在应用的设置中修改目标。相对路径相对于本项目根目录；代码没有硬编码本机绝对路径。设置、预设、备份、导出和 WebView 数据留在项目内，仅点击应用预设时写入所选的外部目标。
-
-程序启动时查找包含 `switcher.settings.json` 的项目根目录。请保留此文件及项目可写目录；移动可执行文件时，应与项目设置和数据一起移动，或从项目目录启动。
+在应用的设置中修改目标。相对路径相对于应用数据根目录解析；代码没有硬编码本机绝对路径。Linux 下 `root/switcher.settings.json` 若已存在（例如手动迁移过来的便携目录）会优先使用，否则使用上述 XDG 配置路径；只有点击应用预设或确认还原时才写入目标配置文件，应用替换 Unix 目标时会保留软链接指向真实文件并保留原文件权限、尊重只读文件。
 
 ## 添加和切换预设
 
@@ -89,7 +113,7 @@ Rust 文件行为测试：`cargo test --manifest-path src-tauri/Cargo.toml`。1.
 
 ## 模型列表与 OMO 模型选择
 
-“模型列表”读取本机 OpenCode CLI 的 `opencode models` 输出，因此列表包含 OpenCode 合并后的可用提供商与模型，而不是直接下载 models.dev 目录。需要先安装 OpenCode CLI 并使其可从 PATH 运行。“刷新模型缓存”显式执行 `opencode models --refresh`，可能需要联网。
+“模型列表”读取本机 OpenCode CLI 的 `opencode models` 输出，因此列表包含 OpenCode 合并后的可用提供商与模型，而不是直接下载 models.dev 目录。需要先安装 OpenCode CLI 并使其可从 PATH 运行。“刷新列表”显式执行 `opencode models --refresh`，可能需要联网。
 
 读取时以切换器项目根目录为工作目录，并通过 `OPENCODE_CONFIG` 指向设置中的 OpenCode 目标文件；OpenCode 自身的全局配置、项目配置、凭据和插件仍按其规则参与合并。模型列表对应当前磁盘配置，不会为了预览自动应用未保存的预设。可按提供商和模型 ID 筛选，界面显示读取目录。
 
@@ -97,7 +121,7 @@ OMO 预设提供“模型选择”和原始 JSON 编辑方式。模型选择只�
 
 ## 聊天记录
 
-聊天记录界面从 `opencode.db` 只读解析会话列表与消息，兼容已识别的两代会话表结构。优先读取 `OPENCODE_DB`、`opencode db path` 和默认用户目录；固定位置都未找到时，才进行一次全盘搜索，也可填写数据库路径。搜索会跳过无权限和重解析目录。
+聊天记录界面从 `opencode.db` 只读解析会话列表与消息，兼容已识别的两代会话表结构。优先读取 `OPENCODE_DB`（支持 `~/` 展开）、`opencode db path`（Linux 直接执行 `opencode`，不经 shell）和默认用户目录（Linux 遵循 `XDG_DATA_HOME`，回退 `~/.local/share/opencode/opencode.db`）；固定位置都未找到时，才进行一次有上限的搜索（Windows 扫描盘符根目录，Linux 从 `/` 扫描并剪枝 `/proc`、`/sys`、`/dev`、`/run`），也可手动填写数据库路径（Linux 输入 `~` 会自动展开）。搜索会跳过无权限目录、符号链接和 Windows 重解析点。删除前的 OpenCode 运行检查在 Linux 上通过扫描 `/proc` 完成，读取失败或权限异常时同样安全阻止删除。
 
 数据库区域显示实际文件体积，存在 WAL 时单独列出其体积。会话共用 SQLite 文件，没有独立的会话文件；列表的“内容体积”为会话消息与片段的字节量，支持按内容体积和时间排序，不代表删除后可直接回收的磁盘空间。阅读视图区分正文、思考和工具记录：用户与助手正文默认完整显示；工具记录默认收起为简短摘要，思考记录较短时直接展开，点击摘要或使用键盘均可展开、收回完整内容。
 

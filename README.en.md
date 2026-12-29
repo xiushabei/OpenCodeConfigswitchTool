@@ -1,6 +1,6 @@
 # OpenCode Config Switch Tool
 
-A Windows desktop app built with Tauri 2 that keeps separate JSON configuration presets for [OpenCode](https://opencode.ai/docs/config/) and [oh-my-openagent](https://github.com/code-yeongyu/oh-my-openagent). Switch the active configuration by writing a preset to the target file, after backing up whatever was there. The interface uses Material Design 3 colors, component states, and Material Symbols icons, with light, dark, and system themes.
+A cross-platform desktop app built with Tauri 2 (Windows x64 portable ZIP and Linux x64 `.deb`) that keeps separate JSON configuration presets for [OpenCode](https://opencode.ai/docs/config/) and [oh-my-openagent](https://github.com/code-yeongyu/oh-my-openagent). Switch the active configuration by writing a preset to the target file, after backing up whatever was there. The interface uses Material Design 3 colors, component states, and Material Symbols icons, with light, dark, and system themes.
 
 **The UI is Chinese only.** There is no English interface and no language setting. This document is the English guide to the app, not a translation of its screens.
 
@@ -14,13 +14,23 @@ Grab the portable Windows x64 build for version 1.0.0 from the [releases page](h
 2. Extract it into a folder you can write to, such as one under your user profile. Avoid read-only or protected locations, since the app stores its own data beside itself.
 3. Keep the executable in that folder, next to the included `switcher.settings.json`. The app looks for that settings file in the executable's folder and its parents, then in the working directory and its parents. If you move the executable, move the whole folder with it.
 
-The build is portable: there is no installer and nothing is added to the system PATH.
+The Windows build is portable: there is no installer and nothing is added to the system PATH.
+
+For Linux x64 (`amd64`), the `.deb` package is published as a separate pre-release, [v1.0.0-linux](https://github.com/xiushabei/OpenCodeConfigswitchTool/releases/tag/v1.0.0-linux), without changing the Windows assets on `v1.0.0`. It targets Ubuntu 22.04/24.04 and newer, and Debian 12 and newer. Download `OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb` and install:
+
+```bash
+sudo apt install ./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
+```
+
+`apt` installs the declared runtime dependencies (`libwebkit2gtk-4.1-0`, `libgtk-3-0`, and GStreamer base/good plugins for operation sounds). Launch it from the application menu or run `/usr/bin/omo-config-switcher`. `SHA256SUMS.txt` lets you verify the download with `sha256sum -c SHA256SUMS.txt`; `qa-evidence-linux.tar.gz` contains the real GUI automation report and screenshots. On minimal installations, install `fonts-noto-cjk` (`sudo apt install fonts-noto-cjk`) if Chinese characters render as boxes. The model catalogue and chat CLI discovery look for the `opencode` binary on `PATH` and in `~/.opencode/bin`, `~/.local/bin`, and `~/.bun/bin` on Linux.
 
 Click and operation-result sounds can be disabled through the Chinese setting “操作音效”. This preference is saved locally. Typing and startup are silent. Audio assets from [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) are bundled for offline playback under CC0; see `src/assets/sounds/ATTRIBUTION.md`.
 
-WebView2 is required. Windows 11 normally has it already; on older systems, install the Evergreen Runtime from Microsoft if the window fails to open.
+WebView2 is required on Windows (Windows 11 normally includes it). On Linux the app uses the WebKitGTK 4.1 runtime installed by the `.deb` dependencies.
 
 ## Requirements for building
+
+Windows:
 
 - Windows x64
 - Bun or Node.js
@@ -28,7 +38,13 @@ WebView2 is required. Windows 11 normally has it already; on older systems, inst
 - Microsoft C++ Build Tools with the "Desktop development with C++" workload
 - WebView2
 
-Tauri's [prerequisite guide](https://v2.tauri.app/start/prerequisites/) is the authority on Windows build requirements.
+Linux (Ubuntu 22.04/24.04 or Debian 12, `amd64`):
+
+- Bun 1.3+ and Rust stable (with Clippy and rustfmt)
+- System development packages per Tauri: `sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf`
+- Build a `.deb` with `./node_modules/.bin/tauri build --bundles deb` after `bun install --frozen-lockfile` (do not pass an extra `--` before `--bundles`). Bundles land in `src-tauri/target/release/bundle/deb/` (`tauri.linux.conf.json` enables only the `deb` target on Linux; `tauri.conf.json` keeps Windows at `bundle.active: false`).
+
+Tauri's [prerequisite guide](https://v2.tauri.app/start/prerequisites/) is the authority on build requirements.
 
 ## Presets and switching
 
@@ -67,7 +83,7 @@ The app never restarts OpenCode. It shows a reminder to restart, because a runni
 
 ## Settings and local data
 
-`switcher.settings.json` sits in the project folder and stores the two target paths plus the theme (`light`, `dark`, or `system`). The shipped defaults:
+On Windows, `switcher.settings.json` sits in the project folder and stores the two target paths plus the theme (`light`, `dark`, or `system`). The shipped defaults:
 
 ```json
 {
@@ -79,19 +95,20 @@ The app never restarts OpenCode. It shows a reminder to restart, because a runni
 }
 ```
 
-`~` is expanded at runtime to the current Windows user profile. Relative target paths resolve against the project root. Absolute paths are used as given. Directory paths, empty paths, and Windows device names are rejected.
+`~` is expanded at runtime to the current user home directory. On Linux, a default OpenCode target honors `XDG_CONFIG_HOME` (`$XDG_CONFIG_HOME/opencode/opencode.json` when set, otherwise `~/.config/opencode/opencode.json`); OMO defaults to `~/.omo/omo.jsonc`. Relative target paths resolve against the data root. Absolute paths are used as given. Empty paths and directory targets are rejected; on Windows, backslash-alias paths and Windows device names are also rejected, while Linux compares target paths case-sensitively.
 
-Everything the app owns stays inside the project folder:
+On Windows (portable), everything the app owns stays inside the project root found via `switcher.settings.json` next to the executable or in working-directory ancestors. On Linux (`.deb`), settings and data follow XDG Base Directories:
 
 | Path | Contents |
 | --- | --- |
-| `switcher.settings.json` | Target paths and theme |
-| `data/presets.json` | Presets, their content, and the startup-import flag |
-| `data/webview/` | WebView profile data |
-| `backups/` | Timestamped copies of target files, taken before writes and restores |
-| `exports/` | Preset files you exported |
+| `$XDG_CONFIG_HOME/omo-config-switcher/switcher.settings.json` (fallback `~/.config/...`) | Target paths and theme; created with defaults on first launch. If `root/switcher.settings.json` already exists (for example a migrated portable folder), it is preferred |
+| Data root `$XDG_DATA_HOME/omo-config-switcher` (fallback `~/.local/share/...`) | Root shown in the top bar and used as the base for relative targets and the model CLI working directory |
+| `<data root>/data/presets.json` | Presets, their content, and the startup-import flag |
+| `<data root>/data/webview/` | WebKitGTK/WebView profile data |
+| `<data root>/backups/` and `<data root>/backups/chat/` | Timestamped target/settings backups and chat SQLite backups |
+| `<data root>/exports/` | Preset files you exported |
 
-Only applying a preset, or restoring, writes outside the project, and only to the targets you configured.
+Only applying a preset, or confirming restore, writes target files. On Unix, replacing a target resolves symlinks to their referent (keeping the symlink intact), preserves existing file permissions, refuses to overwrite read-only files, and fsyncs the parent directory.
 
 Backups, exports, and the preset store contain configuration text. If a configuration includes API keys or other secrets, those files include them too. Keep these data directories private.
 
@@ -103,20 +120,22 @@ Copy-Item switcher.settings.example.json switcher.settings.json
 bun run tauri dev
 ```
 
-Frontend checks and production build:
+Frontend checks and tests (Windows or Linux):
 
-```powershell
+```bash
 bun run check
+bun test
 bun run build
-bun run tauri build
 ```
 
-Rust tests and lint:
+Rust tests, lint, and build commands:
 
-```powershell
+```bash
 cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
+
+On Windows run `bun run tauri build` for the portable executable. On Linux run `./node_modules/.bin/tauri build --bundles deb` to produce the `.deb`. `.github/workflows/linux-deb.yml` runs Linux tests, `.deb` packaging, real `apt` installation, GUI E2E under Xvfb, and Windows tests/clippy on pushes to `feat/linux-port`, and publishes `v1.0.0-linux` only after both test jobs pass.
 
 `bun run dev` alone serves a browser preview of the interface. File operations need the Tauri desktop runtime, so use `bun run tauri dev` when testing anything that reads or writes configuration.
 
@@ -138,7 +157,7 @@ OMO presets have a model-selection view alongside the raw JSON and diff views. I
 
 ## Chat history
 
-Chat history opens an existing `opencode.db` read-only and detects supported v1/v2 schemas. It tries `OPENCODE_DB`, `opencode db path`, and the default user path before a one-time bounded drive scan for the exact filename. You can also enter a path. The database area reports its actual file length and lists WAL length separately when present. Sessions share that SQLite file; each session's content volume counts message/part bytes, supports sorting alongside timestamps, and is not guaranteed recoverable disk space. User and assistant text is shown in full. Tool records start as a short summary and short reasoning parts open directly; every shortened record is a native details/summary toggle that reveals the complete text by pointer or keyboard.
+Chat history opens an existing `opencode.db` read-only and detects supported v1/v2 schemas. It tries `OPENCODE_DB` (with `~/` expansion), `opencode db path` (invoked directly on Linux without a shell), and the default user path (on Linux `XDG_DATA_HOME` or `~/.local/share/opencode/opencode.db`) before a one-time bounded search for the exact filename (drive roots on Windows; `/` with `/proc`, `/sys`, `/dev`, `/run` pruned on Linux). You can also enter a path manually (`~/` is expanded on Linux). Process-running checks on Linux inspect `/proc` and fail closed on read errors so deletion stays blocked unless OpenCode is confirmed stopped. The database area reports its actual file length and lists WAL length separately when present. Sessions share that SQLite file; each session's content volume counts message/part bytes, supports sorting alongside timestamps, and is not guaranteed recoverable disk space. User and assistant text is shown in full. Tool records start as a short summary and short reasoning parts open directly; every shortened record is a native details/summary toggle that reveals the complete text by pointer or keyboard.
 
 A read returns all messages and parts the backend can decode, and the interface does not clip them again. Full reads use memory proportional to session size and can take longer on very large sessions. The interface marks a part as incomplete only when the backend reports that it could not fully parse it; normal collapsed previews are never labelled as truncated.
 
@@ -150,7 +169,7 @@ The first deletion attempt shows the Chinese test-phase warning below. Only “�
 
 The session list mounts only visible rows and nearby rows, preserving dates, parent relationships and keyboard navigation. During resizing, layout updates are combined per animation frame and mounted rows are reused while preserving scroll position. When backup is selected, `VACUUM INTO` creates a complete compact snapshot that omits free database pages; deletion starts only after it succeeds. Large amounts of live data still require corresponding backup IO; this operation does not shrink the source database file. The warning's duration is product copy rather than a measured completion-time guarantee.
 
-Version 1.0.0 passed 117 Rust tests, 56 Bun tests, strict Clippy and the frontend production build, with isolated browser checks for resizing and deletion controls.
+Verified in GitHub Actions on `ubuntu-22.04` and `windows-latest`: 144 Rust tests pass on Linux and 129 pass on Windows (the difference comes from OS-specific test gating), plus 61 Bun tests (`bun test`), `cargo fmt --check`, strict Clippy (`-D warnings`), the frontend production build, the Linux `.deb` metadata and `apt` installation checks, and real GUI automation (S1–S4) of the installed Linux binary under Xvfb.
 
 ## License
 
