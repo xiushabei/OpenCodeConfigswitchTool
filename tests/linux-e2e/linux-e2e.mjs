@@ -1032,16 +1032,29 @@ async function scenarioW1(client, assertions) {
     'utf8',
   );
 
+  assertStep(
+    assertions,
+    node.border === 'normal',
+    `Sway server-side decorations enabled for window (border=${JSON.stringify(node.border)})`,
+  );
   const desktopDir = '/usr/share/applications';
   const desktopFiles = fs
     .readdirSync(desktopDir)
     .filter((name) => name.endsWith('.desktop') && /omo|OMO/.test(name));
-  const desktopInfo = desktopFiles.map((name) => {
-    const raw = fs.readFileSync(path.join(desktopDir, name), 'utf8');
-    const iconLine = raw.split('\n').find((line) => line.startsWith('Icon=')) || '';
-    return `${name} (stem=${name.replace(/\.desktop$/, '')}, ${iconLine.trim()}, matchesAppId=${name.replace(/\.desktop$/, '') === node.app_id})`;
-  });
-  assertions.push(`Desktop files on Wayland host: ${JSON.stringify(desktopInfo)}`);
+  const expectedDesktop = 'omo-config-switcher.desktop';
+  const expectedDesktopPath = path.join(desktopDir, expectedDesktop);
+  const desktopRaw = fs.existsSync(expectedDesktopPath) ? fs.readFileSync(expectedDesktopPath, 'utf8') : '';
+  assertStep(
+    assertions,
+    desktopFiles.length === 1 &&
+      desktopFiles[0] === expectedDesktop &&
+      expectedDesktop.replace(/\.desktop$/, '') === node.app_id &&
+      desktopRaw.includes('Name=OMO Config Switcher\n') &&
+      desktopRaw.includes('StartupWMClass=omo-config-switcher\n') &&
+      desktopRaw.includes('Icon=omo-config-switcher\n') &&
+      fs.existsSync('/usr/share/icons/hicolor/64x64/apps/omo-config-switcher.png'),
+    `Single .desktop file matches Wayland app_id: ${expectedDesktop} (app_id=${JSON.stringify(node.app_id)}), Name=OMO Config Switcher, icon installed`,
+  );
 
   await client.screenshot('w1-native-wayland-window', EVIDENCE_DIR);
   const grimFile = path.join(EVIDENCE_DIR, 'screenshots', 'wayland', 'w1-native-wayland-window-wayland.png');

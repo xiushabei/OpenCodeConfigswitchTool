@@ -161,7 +161,11 @@ jobs:
           dpkg-deb -I "$DEB_PATH" | tee .qa-linux/evidence/dpkg-deb-info.txt
           dpkg-deb -c "$DEB_PATH" | tee .qa-linux/evidence/dpkg-deb-contents.txt
           grep -q 'usr/bin/omo-config-switcher' .qa-linux/evidence/dpkg-deb-contents.txt
-          grep -q '\.desktop' .qa-linux/evidence/dpkg-deb-contents.txt
+          grep -q 'usr/share/applications/omo-config-switcher.desktop' .qa-linux/evidence/dpkg-deb-contents.txt
+          if grep -q 'usr/share/applications/OMO Config Switcher.desktop' .qa-linux/evidence/dpkg-deb-contents.txt; then
+            echo 'Unexpected legacy desktop filename found in .deb' >&2
+            exit 1
+          fi
           grep -Eq 'icons/.*\.png' .qa-linux/evidence/dpkg-deb-contents.txt
           cp "$DEB_PATH" .qa-linux/pkg/OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
           DEB_SHA256=$(sha256sum .qa-linux/pkg/OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb | cut -d' ' -f1)
@@ -183,6 +187,10 @@ jobs:
           APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=2"
           (cd .qa-linux/pkg && sudo env DEBIAN_FRONTEND=noninteractive apt-get $APT_OPTS install -y "./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb") 2>&1 | tee .qa-linux/evidence/deb-install.log
           test -x /usr/bin/omo-config-switcher
+          test -f /usr/share/applications/omo-config-switcher.desktop
+          grep -q '^Name=OMO Config Switcher$' /usr/share/applications/omo-config-switcher.desktop
+          grep -q '^StartupWMClass=omo-config-switcher$' /usr/share/applications/omo-config-switcher.desktop
+          test -f /usr/share/icons/hicolor/64x64/apps/omo-config-switcher.png
           file /usr/bin/omo-config-switcher | tee .qa-linux/evidence/file-binary.txt
           ldd /usr/bin/omo-config-switcher | tee .qa-linux/evidence/ldd.txt
           if grep -q 'not found' .qa-linux/evidence/ldd.txt; then

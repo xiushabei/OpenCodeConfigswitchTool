@@ -14,7 +14,7 @@ Linux x64（`amd64`）`.deb` 安装包在独立预发布页 [v1.0.0-linux](https
 sudo apt install ./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
 ```
 
-`apt` 会按包内 `Depends` 自动安装 WebKitGTK 4.1、GTK 3 与操作音效所需的 GStreamer 插件，安装后在应用菜单启动或运行 `/usr/bin/omo-config-switcher`。包同时提供 `SHA256SUMS.txt`（用 `sha256sum -c SHA256SUMS.txt` 核对）和记录真实 GUI 自动化结果的 `qa-evidence-linux.tar.gz`。Linux 版同时支持原生 Wayland 桌面会话（经 GTK3/WebKitGTK 的 Wayland 后端）与 X11 会话，窗口装饰、输入法/键盘快捷键、窗口关闭保护在两种会话下均可用。极简系统若中文显示方框，可另装中文字体 `sudo apt install fonts-noto-cjk`。“模型列表”和聊天数据库的 CLI 路径探测需要在系统或用户 bin 目录（含 `~/.opencode/bin`、`~/.local/bin`、`~/.bun/bin`）中找到 `opencode` 命令。
+`apt` 会按包内 `Depends` 自动安装 WebKitGTK 4.1、GTK 3 与操作音效所需的 GStreamer 插件，安装后在应用菜单启动或运行 `/usr/bin/omo-config-switcher`。包同时提供 `SHA256SUMS.txt`（用 `sha256sum -c SHA256SUMS.txt` 核对）和记录真实 GUI 自动化结果的 `qa-evidence-linux.tar.gz`。Linux 版同时支持原生 Wayland 桌面会话（经 GTK3/WebKitGTK 的 Wayland 后端）与 X11 会话，窗口装饰、键盘快捷键、窗口关闭保护在两种会话下均可用；包内桌面文件安装为 `/usr/share/applications/omo-config-switcher.desktop`（`Name=OMO Config Switcher`，`Icon=omo-config-switcher`），文件名与 Wayland `app_id`（`omo-config-switcher`）一致，便于 GNOME/KDE Wayland 关联任务栏图标与固定启动器。极简系统若中文显示方框，可另装中文字体 `sudo apt install fonts-noto-cjk`。“模型列表”和聊天数据库的 CLI 路径探测需要在系统或用户 bin 目录（含 `~/.opencode/bin`、`~/.local/bin`、`~/.bun/bin`）中找到 `opencode` 命令。
 
 发布版不会弹出命令行窗口，界面禁用浏览器右键菜单，复制/粘贴键盘快捷键仍可使用。当前应用界面为中文，提供中英文使用说明。
 

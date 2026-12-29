@@ -1,11 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "productName": "omo-config-switcher",
   "bundle": {
     "active": true,
     "targets": ["deb"],
     "icon": ["icons/icon.png"],
     "linux": {
       "deb": {
+        "desktopTemplate": "linux/desktop.template",
         "depends": [
           "gstreamer1.0-plugins-base",
           "gstreamer1.0-plugins-good"

@@ -88,7 +88,7 @@ xwayland disable
 swaybg_command -
 focus_follows_mouse no
 font pango:Noto Sans 10
-default_border pixel 1
+default_border normal
 for_window [title="OMO Config Switcher"] floating enable
 EOF
 
@@ -137,9 +137,8 @@ swaymsg -t get_version | tee "$EVIDENCE_DIR/sway-version.txt"
 "$SWAY_BIN" -v | tee -a "$EVIDENCE_DIR/sway-version.txt"
 swaymsg -t get_outputs > "$EVIDENCE_DIR/wayland-initial-outputs.json"
 
-# Force GDK on Wayland and avoid accelerated dmabuf/compositor requirements on headless software rendering.
+# Force GDK on Wayland; use software GL for headless CI (compositing left enabled as on real Wayland desktops).
 export GDK_BACKEND=wayland
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
 
 {
   echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
