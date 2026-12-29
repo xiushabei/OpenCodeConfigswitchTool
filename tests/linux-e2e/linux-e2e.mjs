@@ -17,12 +17,14 @@ const WEBKIT_WEBDRIVER_BIN = process.env.WEBKIT_WEBDRIVER_BIN || '/usr/bin/WebKi
 const DRIVER_PORT = 4444;
 const DRIVER_NATIVE_PORT = 4445;
 const DRIVER_LOG_PATH = path.join(EVIDENCE_DIR, 'tauri-driver.log');
-const REPORT_PATH = path.join(EVIDENCE_DIR, 'e2e-report.json');
+const REPORT_PATH = process.env.E2E_REPORT_PATH || path.join(EVIDENCE_DIR, 'e2e-report.json');
+const DRIVER_LABEL_PREFIX = process.env.E2E_DRIVER_LABEL_PREFIX || '';
 
 fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
 
 const report = {
   commitSha: process.env.GITHUB_SHA || process.env.COMMIT_SHA || 'local',
+  mode: process.env.E2E_MODE || 'x11',
   startedAt: new Date().toISOString(),
   finishedAt: null,
   error: null,
@@ -122,7 +124,7 @@ function driverLogTail(maxChars = 6000) {
 
 async function startDriver(label = 'run') {
   await stopDriver();
-  currentDriverLogPath = path.join(EVIDENCE_DIR, `tauri-driver-${label}.log`);
+  currentDriverLogPath = path.join(EVIDENCE_DIR, `tauri-driver-${DRIVER_LABEL_PREFIX}${label}.log`);
   driverSpawnError = null;
   for (const [labelName, bin] of [
     ['TAURI_DRIVER_BIN', TAURI_DRIVER_BIN],
@@ -940,6 +942,201 @@ async function scenarioS4(client, assertions) {
   await client.screenshot('s4-models', EVIDENCE_DIR);
 }
 
+function swayIpc(args) {
+  return execFileSync('swaymsg', args, {
+    env: process.env,
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+}
+
+function swayTree() {
+  return JSON.parse(swayIpc(['-t', 'get_tree']));
+}
+
+function collectTreeNodes(node, out = []) {
+  if (!node || typeof node !== 'object') return out;
+  out.push(node);
+  for (const key of ['nodes', 'floating_nodes']) {
+    if (Array.isArray(node[key])) {
+      for (const child of node[key]) collectTreeNodes(child, out);
+    }
+  }
+  return out;
+}
+
+function findAppTreeNode(tree, pid) {
+  const nodes = collectTreeNodes(tree);
+  return (
+    nodes.find((n) => n.title === 'OMO Config Switcher' && Number(n.pid) === Number(pid)) ||
+    nodes.find((n) => n.app_id && Number(n.pid) === Number(pid)) ||
+    null
+  );
+}
+
+async function scenarioW1(client, assertions) {
+  const manifest = readManifest();
+  const waylandDisplay = process.env.WAYLAND_DISPLAY || '';
+  assertStep(
+    assertions,
+    process.env.GDK_BACKEND === 'wayland' && waylandDisplay.length > 0 && !process.env.DISPLAY,
+    `Pure Wayland environment: GDK_BACKEND=${process.env.GDK_BACKEND}, WAYLAND_DISPLAY=${waylandDisplay}, DISPLAY unset`,
+  );
+  await waitAppReady(client, manifest.dataRoot);
+
+  const appPids = switcherAppPids();
+  assertStep(assertions, appPids.length > 0, `Running switcher app PIDs: ${JSON.stringify(appPids)}`);
+  const appPid = appPids[0];
+  const maps = fs.readFileSync(`/proc/${appPid}/maps`, 'utf8');
+  assertStep(
+    assertions,
+    maps.includes('libwayland-client.so'),
+    `/proc/${appPid}/maps loads native libwayland-client.so`,
+  );
+  const environEntries = fs
+    .readFileSync(`/proc/${appPid}/environ`, 'utf8')
+    .split('\0')
+    .filter(Boolean);
+  const appDisplayVars = environEntries.filter((entry) => entry.startsWith('DISPLAY='));
+  assertStep(
+    assertions,
+    appDisplayVars.length === 0 &&
+      environEntries.includes(`WAYLAND_DISPLAY=${waylandDisplay}`) &&
+      environEntries.includes('GDK_BACKEND=wayland'),
+    `App /proc/${appPid}/environ has WAYLAND_DISPLAY=${waylandDisplay} and GDK_BACKEND=wayland, and no DISPLAY variable`,
+  );
+
+  const tree = swayTree();
+  const allNodes = collectTreeNodes(tree);
+  const xwaylandNodes = allNodes.filter((n) => n.shell === 'xwayland');
+  assertStep(
+    assertions,
+    xwaylandNodes.length === 0,
+    `Sway tree has 0 xwayland shell surfaces (XWayland disabled: xwaylandNodes=${xwaylandNodes.length})`,
+  );
+
+  const node = findAppTreeNode(tree, appPid);
+  assertStep(
+    assertions,
+    node !== null && node.shell === 'xdg_shell' && (node.window === null || node.window === undefined),
+    `App window is native Wayland xdg_shell surface (shell=${node && node.shell}, x11WindowId=${node ? node.window : 'missing'}, con_id=${node && node.id}, pid=${node && node.pid})`,
+  );
+  assertStep(
+    assertions,
+    typeof node.app_id === 'string' && node.app_id.length > 0,
+    `Wayland app_id is non-empty: ${JSON.stringify(node.app_id)}`,
+  );
+  fs.writeFileSync(
+    path.join(EVIDENCE_DIR, 'wayland-w1-window-node.json'),
+    `${JSON.stringify(node, null, 2)}\n`,
+    'utf8',
+  );
+
+  const desktopDir = '/usr/share/applications';
+  const desktopFiles = fs
+    .readdirSync(desktopDir)
+    .filter((name) => name.endsWith('.desktop') && /omo|OMO/.test(name));
+  const desktopInfo = desktopFiles.map((name) => {
+    const raw = fs.readFileSync(path.join(desktopDir, name), 'utf8');
+    const iconLine = raw.split('\n').find((line) => line.startsWith('Icon=')) || '';
+    return `${name} (stem=${name.replace(/\.desktop$/, '')}, ${iconLine.trim()}, matchesAppId=${name.replace(/\.desktop$/, '') === node.app_id})`;
+  });
+  assertions.push(`Desktop files on Wayland host: ${JSON.stringify(desktopInfo)}`);
+
+  await client.screenshot('w1-native-wayland-window', EVIDENCE_DIR);
+  const grimFile = path.join(EVIDENCE_DIR, 'screenshots', 'wayland', 'w1-native-wayland-window-wayland.png');
+  assertStep(
+    assertions,
+    fs.existsSync(grimFile) && fs.statSync(grimFile).size > 1000,
+    `grim compositor screenshot exists and is non-trivial (${fs.existsSync(grimFile) ? fs.statSync(grimFile).size : 0} bytes): ${grimFile}`,
+  );
+  const png = fs.readFileSync(grimFile);
+  const pngWidth = png.readUInt32BE(16);
+  const pngHeight = png.readUInt32BE(20);
+  assertStep(
+    assertions,
+    png.subarray(1, 4).toString('ascii') === 'PNG' && pngWidth >= 640 && pngHeight >= 480,
+    `grim screenshot is a valid PNG with real compositor resolution ${pngWidth}x${pngHeight}`,
+  );
+
+  await client.clickButton('.rail', '新建预设');
+  await waitFor('W1 new preset editor ready', async () => {
+    return client.execute(
+      `const name = document.querySelector('#preset-name'); return Boolean(name && !name.readOnly);`,
+    );
+  });
+  await client.setInputValue('#preset-target', 'opencode');
+  await client.setInputValue('#preset-content', '{"waylandKey":true}\n');
+  await client.setInputValue('#preset-name', 'Wayland CtrlS Saved');
+  swayIpc([`[con_id=${node.id}]`, 'focus']);
+  await client.execute('if (document.activeElement) document.activeElement.blur(); return true;');
+
+  const wtypeBin = process.env.WTYPE_BIN || '/usr/bin/wtype';
+  execFileSync(wtypeBin, ['-M', 'ctrl', 's', '-m', 'ctrl'], {
+    env: process.env,
+    stdio: 'pipe',
+    timeout: 10000,
+  });
+  const presetsJsonPath = path.join(manifest.dataRoot, 'data', 'presets.json');
+  await waitFor(
+    'preset saved via compositor wtype Ctrl+S',
+    async () => {
+      const names = await presetNames(client);
+      const onDisk =
+        fs.existsSync(presetsJsonPath) && fs.readFileSync(presetsJsonPath, 'utf8').includes('Wayland CtrlS Saved');
+      const applyEnabled = await client.execute(`
+        const apply = Array.from(document.querySelectorAll('.editor__actions button')).find((b) => (b.querySelector('.btn__label')?.textContent || '').trim() === '应用');
+        return Boolean(apply && !apply.disabled);
+      `);
+      return names.includes('Wayland CtrlS Saved') && onDisk && applyEnabled;
+    },
+    25000,
+  );
+  assertStep(
+    assertions,
+    true,
+    'Compositor-level Wayland keyboard input (wtype virtual keyboard Ctrl+S) triggered app save handler: preset persisted to data/presets.json, visible in preset list, and dirty state cleared',
+  );
+  await client.screenshot('w1-after-wayland-ctrls-save', EVIDENCE_DIR);
+
+  await client.setInputValue('#preset-name', 'Wayland Dirty Unsaved');
+  await waitFor('W1 dirty badge visible before compositor close request', async () =>
+    client.execute('const b = document.querySelector(".editor__head .badge--dirty"); return Boolean(b && !b.hidden);'),
+  );
+  swayIpc([`[con_id=${node.id}]`, 'kill']);
+  await waitFor('Wayland xdg_toplevel.close opened close-confirm dialog', async () => isDialogOpen(client, '#confirm-dialog'), 25000);
+  const closeTitle = await client.execute('return (document.querySelector("#confirm-title")?.textContent || "").trim();');
+  assertStep(
+    assertions,
+    closeTitle === '放弃未保存的修改？',
+    `Wayland compositor close request triggered app onCloseRequested guard dialog: "${closeTitle}"`,
+  );
+  await client.clickButton('#confirm-dialog', '取消');
+  await waitFor('close-confirm dialog closed after Cancel on Wayland', async () => !(await isDialogOpen(client, '#confirm-dialog')), 15000);
+  const valueAfterCancel = await client.execute('return document.querySelector("#preset-name")?.value || "";');
+  const stillMapped = collectTreeNodes(swayTree()).some((n) => n.id === node.id);
+  assertStep(
+    assertions,
+    valueAfterCancel === 'Wayland Dirty Unsaved' && switcherAppPids().length > 0 && stillMapped,
+    'Cancel on Wayland close request kept window mapped, process alive, and unsaved draft preserved',
+  );
+
+  await client.setInputValue('#preset-name', 'Wayland CtrlS Saved');
+  await waitFor('W1 dirty badge hidden after draft restored to baseline', async () =>
+    client.execute('const b = document.querySelector(".editor__head .badge--dirty"); return Boolean(b && b.hidden);'),
+  );
+  await waitFor('W1 status bar ready before clean close', async () =>
+    client.execute('return (document.querySelector(".status-bar__main")?.textContent || "").trim().startsWith("就绪");'),
+  );
+  swayIpc([`[con_id=${node.id}]`, 'kill']);
+  await waitFor('app exits cleanly after clean Wayland close request', () => switcherAppPids().length === 0, 20000);
+  assertStep(
+    assertions,
+    switcherAppPids().length === 0,
+    'Clean Wayland compositor close request invoked destroyWindow() and app exited cleanly',
+  );
+}
+
 async function runScenario(id, scenarioFn) {
   const startedAt = Date.now();
   const entry = {
@@ -975,10 +1172,12 @@ async function runScenario(id, scenarioFn) {
     }
   } finally {
     if (client) {
-      try {
-        await client.deleteSessionSafe();
-      } catch (error) {
-        client.warnings.push(`Session delete cleanup error: ${error.message}`);
+      if (switcherAppPids().length > 0) {
+        try {
+          await client.deleteSessionSafe();
+        } catch (error) {
+          client.warnings.push(`Session delete cleanup error: ${error.message}`);
+        }
       }
       entry.warnings.push(...client.warnings);
       if (client.jsClickFallbacks > 0) {
@@ -1023,12 +1222,20 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
 }
 
 async function main() {
-  console.log(`Linux E2E starting: commit=${report.commitSha}, QA_DIR=${QA_DIR}`);
+  console.log(`Linux E2E starting: commit=${report.commitSha}, QA_DIR=${QA_DIR}, mode=${process.env.E2E_MODE || 'x11'}`);
+  const scenarioIds =
+    process.env.E2E_MODE === 'wayland' ? ['W1', 'S1', 'S2', 'S3', 'S4'] : ['S1', 'S2', 'S3', 'S4'];
+  const scenarioMap = {
+    W1: scenarioW1,
+    S1: scenarioS1,
+    S2: scenarioS2,
+    S3: scenarioS3,
+    S4: scenarioS4,
+  };
   try {
-    await runScenario('S1', scenarioS1);
-    await runScenario('S2', scenarioS2);
-    await runScenario('S3', scenarioS3);
-    await runScenario('S4', scenarioS4);
+    for (const id of scenarioIds) {
+      await runScenario(id, scenarioMap[id]);
+    }
   } catch (error) {
     report.error = error && error.stack ? String(error.stack) : String(error);
     console.error('Fatal harness error:', report.error);
@@ -1038,10 +1245,9 @@ async function main() {
     await cleanupAll();
   }
 
-  const statuses = Object.values(report.scenarios).map((item) => item.status);
   const allPassed =
-    statuses.length === 4 &&
-    ['S1', 'S2', 'S3', 'S4'].every((key) => report.scenarios[key]?.status === 'pass') &&
+    Object.keys(report.scenarios).length === scenarioIds.length &&
+    scenarioIds.every((key) => report.scenarios[key]?.status === 'pass') &&
     report.error === null;
   console.log(`E2E summary: ${JSON.stringify(Object.fromEntries(Object.entries(report.scenarios).map(([k, v]) => [k, v.status])))}`);
   if (!allPassed) {

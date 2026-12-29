@@ -22,7 +22,7 @@ For Linux x64 (`amd64`), the `.deb` package is published as a separate pre-relea
 sudo apt install ./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
 ```
 
-`apt` installs the declared runtime dependencies (`libwebkit2gtk-4.1-0`, `libgtk-3-0`, and GStreamer base/good plugins for operation sounds). Launch it from the application menu or run `/usr/bin/omo-config-switcher`. `SHA256SUMS.txt` lets you verify the download with `sha256sum -c SHA256SUMS.txt`; `qa-evidence-linux.tar.gz` contains the real GUI automation report and screenshots. On minimal installations, install `fonts-noto-cjk` (`sudo apt install fonts-noto-cjk`) if Chinese characters render as boxes. The model catalogue and chat CLI discovery look for the `opencode` binary on `PATH` and in `~/.opencode/bin`, `~/.local/bin`, and `~/.bun/bin` on Linux.
+`apt` installs the declared runtime dependencies (`libwebkit2gtk-4.1-0`, `libgtk-3-0`, and GStreamer base/good plugins for operation sounds). Launch it from the application menu or run `/usr/bin/omo-config-switcher`. It runs natively on both Wayland desktop sessions (via GTK3/WebKitGTK native Wayland backend) and X11 sessions. `SHA256SUMS.txt` lets you verify the download with `sha256sum -c SHA256SUMS.txt`; `qa-evidence-linux.tar.gz` contains the real GUI automation report and screenshots. On minimal installations, install `fonts-noto-cjk` (`sudo apt install fonts-noto-cjk`) if Chinese characters render as boxes. The model catalogue and chat CLI discovery look for the `opencode` binary on `PATH` and in `~/.opencode/bin`, `~/.local/bin`, and `~/.bun/bin` on Linux.
 
 Click and operation-result sounds can be disabled through the Chinese setting “操作音效”. This preference is saved locally. Typing and startup are silent. Audio assets from [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) are bundled for offline playback under CC0; see `src/assets/sounds/ATTRIBUTION.md`.
 
@@ -135,7 +135,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-On Windows run `bun run tauri build` for the portable executable. On Linux run `./node_modules/.bin/tauri build --bundles deb` to produce the `.deb`. `.github/workflows/linux-deb.yml` runs Linux tests, `.deb` packaging, real `apt` installation, GUI E2E under Xvfb, and Windows tests/clippy on pushes to `feat/linux-port`, and publishes `v1.0.0-linux` only after both test jobs pass.
+On Windows run `bun run tauri build` for the portable executable. On Linux run `./node_modules/.bin/tauri build --bundles deb` to produce the `.deb`. `.github/workflows/linux-deb.yml` runs Linux tests, `.deb` packaging, real `apt` installation, GUI E2E under both X11 (Xvfb) and native Wayland (headless Sway with XWayland disabled and `DISPLAY` unset), and Windows tests/clippy on pushes to `feat/linux-port`, and publishes `v1.0.0-linux` only after both test jobs pass.
 
 `bun run dev` alone serves a browser preview of the interface. File operations need the Tauri desktop runtime, so use `bun run tauri dev` when testing anything that reads or writes configuration.
 
@@ -169,7 +169,7 @@ The first deletion attempt shows the Chinese test-phase warning below. Only “�
 
 The session list mounts only visible rows and nearby rows, preserving dates, parent relationships and keyboard navigation. During resizing, layout updates are combined per animation frame and mounted rows are reused while preserving scroll position. When backup is selected, `VACUUM INTO` creates a complete compact snapshot that omits free database pages; deletion starts only after it succeeds. Large amounts of live data still require corresponding backup IO; this operation does not shrink the source database file. The warning's duration is product copy rather than a measured completion-time guarantee.
 
-Verified in GitHub Actions on `ubuntu-22.04` and `windows-latest`: 144 Rust tests pass on Linux and 129 pass on Windows (the difference comes from OS-specific test gating), plus 61 Bun tests (`bun test`), `cargo fmt --check`, strict Clippy (`-D warnings`), the frontend production build, the Linux `.deb` metadata and `apt` installation checks, and real GUI automation (S1–S4) of the installed Linux binary under Xvfb.
+Verified in GitHub Actions on `ubuntu-22.04` and `windows-latest`: 144 Rust tests pass on Linux and 129 pass on Windows (the difference comes from OS-specific test gating), plus 61 Bun tests (`bun test`), `cargo fmt --check`, strict Clippy (`-D warnings`), the frontend production build, the Linux `.deb` metadata and `apt` installation checks, and real GUI automation (S1–S4) of the installed Linux binary under both X11 (Xvfb) and pure Wayland (headless Sway with XWayland disabled and no `DISPLAY`), including Wayland-specific `xdg_shell`/`libwayland-client` checks, compositor-level `wtype` Ctrl+S saving, and compositor close-request handling (`xdg_toplevel.close`) for dirty-cancel and clean close.
 
 ## License
 

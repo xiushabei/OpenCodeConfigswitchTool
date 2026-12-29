@@ -14,7 +14,7 @@ Linux x64（`amd64`）`.deb` 安装包在独立预发布页 [v1.0.0-linux](https
 sudo apt install ./OpenCodeConfigswitchTool-v1.0.0-linux-amd64.deb
 ```
 
-`apt` 会按包内 `Depends` 自动安装 WebKitGTK 4.1、GTK 3 与操作音效所需的 GStreamer 插件，安装后在应用菜单启动或运行 `/usr/bin/omo-config-switcher`。包同时提供 `SHA256SUMS.txt`（用 `sha256sum -c SHA256SUMS.txt` 核对）和记录真实 GUI 自动化结果的 `qa-evidence-linux.tar.gz`。极简系统若中文显示方框，可另装中文字体 `sudo apt install fonts-noto-cjk`。“模型列表”和聊天数据库的 CLI 路径探测需要在系统或用户 bin 目录（含 `~/.opencode/bin`、`~/.local/bin`、`~/.bun/bin`）中找到 `opencode` 命令。
+`apt` 会按包内 `Depends` 自动安装 WebKitGTK 4.1、GTK 3 与操作音效所需的 GStreamer 插件，安装后在应用菜单启动或运行 `/usr/bin/omo-config-switcher`。包同时提供 `SHA256SUMS.txt`（用 `sha256sum -c SHA256SUMS.txt` 核对）和记录真实 GUI 自动化结果的 `qa-evidence-linux.tar.gz`。Linux 版同时支持原生 Wayland 桌面会话（经 GTK3/WebKitGTK 的 Wayland 后端）与 X11 会话，窗口装饰、输入法/键盘快捷键、窗口关闭保护在两种会话下均可用。极简系统若中文显示方框，可另装中文字体 `sudo apt install fonts-noto-cjk`。“模型列表”和聊天数据库的 CLI 路径探测需要在系统或用户 bin 目录（含 `~/.opencode/bin`、`~/.local/bin`、`~/.bun/bin`）中找到 `opencode` 命令。
 
 发布版不会弹出命令行窗口，界面禁用浏览器右键菜单，复制/粘贴键盘快捷键仍可使用。当前应用界面为中文，提供中英文使用说明。
 
@@ -49,9 +49,9 @@ bun test
 ./node_modules/.bin/tauri build --bundles deb
 ```
 
-产出的 `.deb` 位于 `src-tauri/target/release/bundle/deb/`。Linux 只生成 `.deb` 包，Windows 配置仍保持 `bundle.active: false`（只生成便携可执行文件）；`.github/workflows/linux-deb.yml` 在推送到 `feat/linux-port` 分支时自动完成 Linux 测试、`.deb` 构建安装、Xvfb 下真实 GUI 自动化验证与 Windows 回归测试，全部通过后才更新 `v1.0.0-linux` 预发布。
+产出的 `.deb` 位于 `src-tauri/target/release/bundle/deb/`。Linux 只生成 `.deb` 包，Windows 配置仍保持 `bundle.active: false`（只生成便携可执行文件）；`.github/workflows/linux-deb.yml` 在推送到 `feat/linux-port` 分支时自动完成 Linux 测试、`.deb` 构建安装、X11（Xvfb）与纯原生 Wayland（无头 Sway、关闭 XWayland、不设 `DISPLAY`）下的真实 GUI 自动化验证与 Windows 回归测试，全部通过后才更新 `v1.0.0-linux` 预发布。
 
-Rust 测试与严格 lint：`cargo test --manifest-path src-tauri/Cargo.toml`，`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`。当前代码在 GitHub Actions 实测通过：Linux（`ubuntu-22.04`）144 项 Rust 测试、Windows（`windows-latest`）129 项 Rust 测试（差异来自平台专属测试门控）、61 项 Bun 测试、`cargo fmt --check`、严格 Clippy 和前端生产构建，并在 Linux Xvfb 下通过了安装后真实 `.deb` 界面的预设切换/还原、路径边界、聊天库进程保护与删除备份、模型列表读取全流程验证。
+Rust 测试与严格 lint：`cargo test --manifest-path src-tauri/Cargo.toml`，`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`。当前代码在 GitHub Actions 实测通过：Linux（`ubuntu-22.04`）144 项 Rust 测试、Windows（`windows-latest`）129 项 Rust 测试（差异来自平台专属测试门控）、61 项 Bun 测试、`cargo fmt --check`、严格 Clippy 和前端生产构建，并在 Linux 下通过了安装后真实 `.deb` 界面在 X11（Xvfb）和纯 Wayland（无头 Sway、`xwayland disable`、无 `DISPLAY`）两种会话中的预设切换/还原、路径边界、聊天库进程保护与删除备份、模型列表读取全流程验证；纯 Wayland 还额外验证了 `xdg_shell` 原生窗口与 `libwayland-client` 加载、合成器虚拟键盘 `wtype` Ctrl+S 保存，以及合成器关闭请求（`xdg_toplevel.close`）下的脏草稿取消保护与干净退出。
 
 单独运行 `bun run dev` 只提供浏览器界面预览；配置文件操作需要 Tauri 桌面环境。
 

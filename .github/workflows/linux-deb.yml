@@ -61,6 +61,9 @@ jobs:
             fonts-noto-cjk \
             gstreamer1.0-plugins-base \
             gstreamer1.0-plugins-good \
+            sway \
+            grim \
+            wtype \
             python3
 
       - name: Set up Bun
@@ -201,6 +204,19 @@ jobs:
           export BUN_BIN="$(command -v bun)"
           xvfb-run -a -s "-screen 0 1440x1000x24" dbus-run-session -- bash tests/linux-e2e/run-linux-e2e.sh 2>&1 | tee .qa-linux/evidence/e2e-run.log
 
+      - name: Run native Wayland GUI E2E under headless Sway (no X server, XWayland disabled)
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          export TAURI_DRIVER_BIN="$(command -v tauri-driver)"
+          export WEBKIT_WEBDRIVER_BIN="$(command -v WebKitWebDriver)"
+          export BUN_BIN="$(command -v bun)"
+          export SWAY_BIN="$(command -v sway)"
+          export GRIM_BIN="$(command -v grim)"
+          export WTYPE_BIN="$(command -v wtype)"
+          dbus-run-session -- bash tests/linux-e2e/run-wayland-e2e.sh 2>&1 | tee .qa-linux/evidence/wayland-step.log
+
       - name: Finalize QA evidence
         if: always()
         shell: bash
@@ -213,16 +229,18 @@ jobs:
           pkill -9 -f '^/usr/bin/omo-config-switcher( |$)' 2>/dev/null
           pkill -9 -x WebKitWebDriver 2>/dev/null
           pkill -9 -x tauri-driver 2>/dev/null
-          if [ -f .qa-linux/evidence/e2e-report.json ]; then
-            python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
-          with open('.qa-linux/evidence/e2e-report.json', encoding='utf-8') as f:
-              report = json.load(f)
-          print('### Linux GUI E2E summary\n')
-          for name, item in report.get('scenarios', {}).items():
-              print(f"- {name}: **{item.get('status')}** ({item.get('durationMs', 0)} ms)")
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          for report_name, label in [('e2e-report.json', 'X11 via Xvfb'), ('e2e-report-wayland.json', 'native Wayland via Sway')]:
+              report_path = os.path.join('.qa-linux/evidence', report_name)
+              if not os.path.isfile(report_path):
+                  continue
+              with open(report_path, encoding='utf-8') as f:
+                  report = json.load(f)
+              print(f"### Linux GUI E2E summary ({label})\n")
+              for name, item in report.get('scenarios', {}).items():
+                  print(f"- {name}: **{item.get('status')}** ({item.get('durationMs', 0)} ms)")
           PY
-          fi
           exit 0
 
       - name: Upload Linux .deb package
@@ -355,7 +373,8 @@ jobs:
             echo "- screenshots/s2-invalid-json.png (+ -x11): S2 case-only target paths saved/restored and invalid JSON preset rejected."
             echo "- screenshots/s3-chat-discovered.png, s3-blocked-running.png, s3-after-delete.png (+ -x11): S3 CLI DB discovery, running-process delete block, warning acknowledgement, backup and confirmed delete."
             echo "- screenshots/s4-models.png (+ -x11): S4 model list loaded via fake OpenCode CLI with isolated OPENCODE_CONFIG and cwd, plus --refresh verification."
-            echo "- tauri-driver-S1.log … tauri-driver-S4.log, e2e-run.log, dpkg-deb-info.txt, dpkg-deb-contents.txt, deb-sha256.txt, ldd.txt, file-binary.txt, cargo-test.log, cargo-clippy.log, cargo-fmt.log, bun-test.log, source-snapshot/."
+            echo "- Native Wayland evidence: e2e-report-wayland.json (W1 protocol/socket checks, compositor wtype Ctrl+S save, compositor close-request dirty cancel & clean close, plus S1-S4 under pure Wayland), wayland-compositor-info.txt (DISPLAY unset, GDK_BACKEND=wayland, XWayland disabled), screenshots/wayland/*.png captured by grim (Wayland compositor screen capture), wayland-w1-window-node.json, sway-tree-after-e2e.json."
+            echo "- tauri-driver-S1.log … tauri-driver-S4.log (and tauri-driver-wayland-*.log), e2e-run.log, wayland-e2e.log, dpkg-deb-info.txt, dpkg-deb-contents.txt, deb-sha256.txt, ldd.txt, file-binary.txt, cargo-test.log, cargo-clippy.log, cargo-fmt.log, bun-test.log, source-snapshot/."
           } > dist-linux/release-notes-linux.md
 
       - name: Publish GitHub pre-release v1.0.0-linux

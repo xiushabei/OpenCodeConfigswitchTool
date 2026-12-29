@@ -218,10 +218,39 @@ export class WDSession {
   }
 
   async screenshot(name, evidenceDir) {
-    const dir = path.join(evidenceDir, 'screenshots');
+    const waylandMode = process.env.E2E_SCREENSHOT_MODE === 'wayland';
+    const dir = waylandMode
+      ? path.join(evidenceDir, 'screenshots', 'wayland')
+      : path.join(evidenceDir, 'screenshots');
     fs.mkdirSync(dir, { recursive: true });
-    const wdFile = path.join(dir, `${name}.png`);
-    const x11File = path.join(dir, `${name}-x11.png`);
+    if (waylandMode) {
+      const wdFile = path.join(dir, `${name}-webdriver.png`);
+      const waylandFile = path.join(dir, `${name}-wayland.png`);
+      try {
+        const data = await this.wd('GET', '/screenshot');
+        if (typeof data.value !== 'string' || data.value.length === 0) {
+          throw new Error('Empty base64 screenshot payload');
+        }
+        fs.writeFileSync(wdFile, Buffer.from(data.value, 'base64'));
+      } catch (error) {
+        this.warnings.push(`WebDriver screenshot ${name} failed: ${error.message}`);
+      }
+      try {
+        const grimBin = process.env.GRIM_BIN || 'grim';
+        execFileSync(grimBin, [waylandFile], {
+          env: process.env,
+          stdio: 'pipe',
+          timeout: 20000,
+        });
+      } catch (error) {
+        this.warnings.push(`grim Wayland screenshot ${name} failed: ${error.message}`);
+      }
+      return { wdFile, waylandFile };
+    }
+    const x11Dir = path.join(evidenceDir, 'screenshots');
+    fs.mkdirSync(x11Dir, { recursive: true });
+    const wdFile = path.join(x11Dir, `${name}.png`);
+    const x11File = path.join(x11Dir, `${name}-x11.png`);
     try {
       const data = await this.wd('GET', '/screenshot');
       if (typeof data.value !== 'string' || data.value.length === 0) {
