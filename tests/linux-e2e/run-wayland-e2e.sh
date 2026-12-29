@@ -5,7 +5,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT_DIR=$(realpath -m "$SCRIPT_DIR/../..")
 QA_DIR=$(realpath -m "$ROOT_DIR/.qa-linux")
 EVIDENCE_DIR="$QA_DIR/evidence"
-RUNTIME_DIR="$ROOT_DIR/.qa-runtime/wayland"
+RUNTIME_DIR="$ROOT_DIR/.qa-r"
 mkdir -p "$EVIDENCE_DIR" "$RUNTIME_DIR"
 chmod 700 "$RUNTIME_DIR"
 
